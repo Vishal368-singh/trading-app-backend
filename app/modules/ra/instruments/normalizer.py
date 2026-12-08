@@ -7,23 +7,24 @@ from app.modules.ra.instruments.schemas import (
     FOInstrument,
 )
 
+
 class AngelOneInstrumentNormalizer:
 
     SUPPORTED_EXCHANGES = {"NSE", "BSE"}
-
     SUPPORTED_SERIES = {"EQ", "BE", "SM"}
+
     FO_INSTRUMENT_TYPES = {
-    "FUTIDX",
-    "FUTSTK",
-    "OPTIDX",
-    "OPTSTK",
-    "FUTCOM",
-    "FUTIRC",
-    "FUTIRT",
-    "OPTCUR",
-    "OPTIRC",
-    "OPTFUT",
-}
+        "FUTIDX",
+        "FUTSTK",
+        "OPTIDX",
+        "OPTSTK",
+        "FUTCOM",
+        "FUTIRC",
+        "FUTIRT",
+        "OPTCUR",
+        "OPTIRC",
+        "OPTFUT",
+    }
 
     @classmethod
     def normalize_equity(
@@ -56,15 +57,14 @@ class AngelOneInstrumentNormalizer:
             if exchange not in cls.SUPPORTED_EXCHANGES:
                 continue
 
-            # Angel One cash-market records have an empty
-            # instrumenttype in the inspected master.
+            # Cash-market records have empty instrumenttype
             if instrument_type != "":
                 continue
 
             if not trading_symbol or not provider_token:
                 continue
 
-            # Identify security series from the symbol suffix
+            # Identify security series from symbol suffix
             if "-" in trading_symbol:
                 symbol, series = trading_symbol.rsplit("-", 1)
                 series = series.upper()
@@ -73,22 +73,17 @@ class AngelOneInstrumentNormalizer:
                     continue
 
             else:
-                # No suffix: accept only records with
-                # positive tick size (excludes observed indices).
                 symbol = trading_symbol
                 series = "REGULAR"
 
             try:
                 lot_size = int(item.get("lotsize", 0))
-                tick_size = float(item.get("tick_size", 0))
+                tick_size = Decimal(str(item.get("tick_size", "0")))
 
-                if lot_size < 1:
+                if lot_size < 1 or tick_size <= 0:
                     continue
 
-                if tick_size <= 0:
-                    continue
-
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, InvalidOperation):
                 continue
 
             unique_key = (exchange, provider_token)
@@ -117,21 +112,33 @@ class AngelOneInstrumentNormalizer:
         return normalized
 
     @classmethod
-    def normalize_fo(cls, raw_instruments: list[dict]) -> list[FOInstrument]:
+    def normalize_fo(
+        cls,
+        raw_instruments: list[dict],
+    ) -> list[FOInstrument]:
 
         normalized = []
         seen = set()
 
         for item in raw_instruments:
 
-            exchange = str(item.get("exch_seg", "")).upper().strip()
+            exchange = str(
+                item.get("exch_seg", "")
+            ).upper().strip()
+
             instrument_type = str(
                 item.get("instrumenttype", "")
             ).upper().strip()
 
-            trading_symbol = str(item.get("symbol", "")).strip()
-            provider_token = str(item.get("token", "")).strip()
+            trading_symbol = str(
+                item.get("symbol", "")
+            ).strip()
 
+            provider_token = str(
+                item.get("token", "")
+            ).strip()
+
+            # Supported derivative exchanges
             if exchange not in {"NFO", "BFO", "MCX", "CDS"}:
                 continue
 
@@ -143,49 +150,41 @@ class AngelOneInstrumentNormalizer:
 
             try:
                 lot_size = int(item.get("lotsize", 0))
-                tick_size = Decimal(str(item.get("tick_size", "0")))
+
+                tick_size = Decimal(
+                    str(item.get("tick_size", "0"))
+                )
 
                 if lot_size < 1 or tick_size <= 0:
                     continue
 
-                expiry_raw = str(item.get("expiry", "")).strip()
+                expiry_raw = str(
+                    item.get("expiry", "")
+                ).strip()
+
                 expiry_date = datetime.strptime(
-                    expiry_raw, "%d%b%Y"
+                    expiry_raw,
+                    "%d%b%Y",
                 ).date()
 
             except (ValueError, TypeError, InvalidOperation):
                 continue
 
-            # Futures have placeholder strike values.
+            # Futures have placeholder strike values
             strike_price = None
 
-            # Options have actual strike values.
+            # Normalize option strike prices
             if instrument_type.startswith("OPT"):
 
                 try:
-                    raw_strike = Decimal(str(item.get("strike", "0")))
+                    raw_strike = Decimal(
+                        str(item.get("strike", "0"))
+                    )
 
                     if raw_strike <= 0:
                         continue
 
-                    # Angel One option strikes are represented
-                    # multiplied by 100 in the instrument master.
-                    strike_price = raw_strike / Decimal("100")
-
-                except (InvalidOperation, TypeError):
-                    continue
-
-            # Option type is identified by the symbol suffix.
-            option_type = None
-
-            if instrument_type.startswith("OPT"):
-
-                try:
-                    raw_strike = Decimal(str(item.get("strike", "0")))
-
-                    if raw_strike <= 0:
-                        continue
-
+                    # Exchange-specific Angel One strike scaling
                     divisor = (
                         Decimal("10000000")
                         if exchange == "CDS"
@@ -195,18 +194,37 @@ class AngelOneInstrumentNormalizer:
                     strike_price = raw_strike / divisor
 
                 except (InvalidOperation, TypeError):
-                    continue            
-                
-            underlying_symbol = str(
-                            item.get("name", "")
-                        ).strip() or None
+                    continue
+
+            # Identify CE / PE from trading symbol
+            option_type = None
+
+            if instrument_type.startswith("OPT"):
+
+                if trading_symbol.endswith("CE"):
+                    option_type = "CE"
+
+                elif trading_symbol.endswith("PE"):
+                    option_type = "PE"
+
+                else:
+                    continue
+
+            underlying_symbol = (
+                str(item.get("name", "")).strip() or None
+            )
 
             unique_key = (exchange, provider_token)
 
             if unique_key in seen:
                 continue
 
-            segment = "COMMODITY" if exchange == "MCX" else "FO"
+            # Classify segments
+            segment = (
+                "COMMODITY"
+                if exchange == "MCX"
+                else "FO"
+            )
 
             instrument = FOInstrument(
                 provider="angel_one",
@@ -231,4 +249,3 @@ class AngelOneInstrumentNormalizer:
             seen.add(unique_key)
 
         return normalized
-

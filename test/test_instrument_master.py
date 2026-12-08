@@ -5,27 +5,17 @@ from app.modules.ra.instruments.service import InstrumentMasterService
 
 
 async def main():
-    try:
-        async with AsyncSessionLocal() as db:
-            service = InstrumentMasterService(db)
-            result = await service.sync_equity_instruments()
+    async with AsyncSessionLocal() as db:
 
-            
+        service = InstrumentMasterService(db)
 
-            print("\n--- INSTRUMENT MASTER SYNC SUMMARY ---")
-            print(f"Provider: {result['provider']}")
-            print(f"Total raw records: {result['total_raw_records']}")
-            print(
-                f"Normalized equity instruments: "
-                f"{result['total_equity_instruments']}"
-            )
-            print(
-                f"Saved or updated: "
-                f"{result['total_saved_or_updated']}"
-            )
+        result = await service.sync_fo_instruments()
 
-    finally:
-        await engine.dispose()
+        print("\n--- F&O SYNC SUMMARY ---")
+        print("Provider:", result["provider"])
+        print("Raw records:", result["total_raw_records"])
+        print("Normalized:", result["total_fo_instruments"])
+        print("Saved/Updated:", result["total_saved_or_updated"])
 
 
 if __name__ == "__main__":
