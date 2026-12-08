@@ -1,6 +1,6 @@
 
 from decimal import Decimal
-
+from collections import Counter
 from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,12 +22,76 @@ class InstrumentMasterService:
         self.db = db
         self.client = AngelOneInstrumentMasterClient()
 
+    # async def fetch_equity_instruments(self):
+    #     raw_data = await self.client.download()
+
+    #     fo_instruments = AngelOneInstrumentNormalizer.normalize_fo(raw_data)
+    #     print("\n--- CDS NORMALIZED SAMPLES ---")
+
+    #     for instrument in fo_instruments:
+    #         if instrument.exchange == "CDS":
+    #             print(
+    #                 instrument.trading_symbol,
+    #                 instrument.instrument_type,
+    #                 instrument.strike_price,
+    #                 instrument.option_type,
+    #             )
+
+    #             if sum(1 for x in fo_instruments if x.exchange == "CDS") >= 5:
+    #                 break
+
+       
+    #     instruments = AngelOneInstrumentNormalizer.normalize_equity(
+    #         raw_data
+    #     )
+
+    #     return {
+    #         "provider": "angel_one",
+    #         "total_raw_records": len(raw_data),
+    #         "total_equity_instruments": len(instruments),
+    #         "instruments": instruments,
+    #     }
+
+
     async def fetch_equity_instruments(self):
         raw_data = await self.client.download()
 
-        instruments = AngelOneInstrumentNormalizer.normalize_equity(
-            raw_data
+        fo_instruments = AngelOneInstrumentNormalizer.normalize_fo(raw_data)
+
+        print("\n--- CDS OPTION SAMPLES ---")
+
+        count = 0
+
+        for instrument in fo_instruments:
+            if (
+                instrument.exchange == "CDS"
+                and instrument.instrument_type.startswith("OPT")
+            ):
+                print(
+                    instrument.trading_symbol,
+                    instrument.instrument_type,
+                    "Strike:", instrument.strike_price,
+                    "Option:", instrument.option_type,
+                )
+
+                count += 1
+
+                if count >= 10:
+                    break
+
+        from collections import Counter
+
+        print("\n--- CDS NORMALIZED BREAKDOWN ---")
+
+        print(
+            Counter(
+                instrument.instrument_type
+                for instrument in fo_instruments
+                if instrument.exchange == "CDS"
+            )
         )
+
+        instruments = AngelOneInstrumentNormalizer.normalize_equity(raw_data)
 
         return {
             "provider": "angel_one",
@@ -35,7 +99,6 @@ class InstrumentMasterService:
             "total_equity_instruments": len(instruments),
             "instruments": instruments,
         }
-
     async def save_equity_instruments(
         self,
         instruments: list,
@@ -93,6 +156,7 @@ class InstrumentMasterService:
 
             await self.db.commit()
 
+
         except Exception:
             await self.db.rollback()
             raise
@@ -102,13 +166,14 @@ class InstrumentMasterService:
     async def sync_equity_instruments(self):
         result = await self.fetch_equity_instruments()
 
-        saved_count = await self.save_equity_instruments(
-            result["instruments"]
-        )
+
+        # saved_count = await self.save_equity_instruments(
+        #     result["instruments"]
+        # )
 
         return {
             "provider": result["provider"],
             "total_raw_records": result["total_raw_records"],
             "total_equity_instruments": result["total_equity_instruments"],
-            "total_saved_or_updated": saved_count,
+            # "total_saved_or_updated": saved_count,
         }

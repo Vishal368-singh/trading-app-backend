@@ -1,4 +1,5 @@
 
+from decimal import Decimal
 import uuid
 from datetime import datetime
 from typing import Any
@@ -16,6 +17,9 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
+from datetime import date
+
+from sqlalchemy import Date
 
 from app.db.base import Base
 
@@ -131,9 +135,32 @@ class Instrument(Base):
         nullable=False,
     )
 
-    UniqueConstraint(
-    "provider",
-    "exchange",
-    "provider_token",
-    name="uq_instrument_provider_exchange_token",
+    expiry_date: Mapped[date | None] = mapped_column(
+    Date,
+    nullable=True,
 )
+
+    strike_price: Mapped[Decimal | None] = mapped_column(
+        Numeric(20, 6),
+        nullable=True,
+    )
+
+    option_type: Mapped[str | None] = mapped_column(
+        String(2),
+        nullable=True,
+    )
+
+    underlying_symbol: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True,
+    )
+
+    Index(
+    "ix_instruments_expiry",
+    "expiry_date",
+),
+
+    Index(
+        "ix_instruments_underlying",
+        "underlying_symbol",
+    ),
