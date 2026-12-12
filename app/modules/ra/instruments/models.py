@@ -47,6 +47,14 @@ class Instrument(Base):
             "ix_instruments_segment",
             "segment",
         ),
+        Index(
+            "ix_instruments_expiry",
+            "expiry_date",
+        ),
+        Index(
+            "ix_instruments_underlying",
+            "underlying_symbol",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -136,9 +144,9 @@ class Instrument(Base):
     )
 
     expiry_date: Mapped[date | None] = mapped_column(
-    Date,
-    nullable=True,
-)
+        Date,
+        nullable=True,
+    )
 
     strike_price: Mapped[Decimal | None] = mapped_column(
         Numeric(20, 6),
@@ -154,13 +162,3 @@ class Instrument(Base):
         String(100),
         nullable=True,
     )
-
-    Index(
-    "ix_instruments_expiry",
-    "expiry_date",
-),
-
-    Index(
-        "ix_instruments_underlying",
-        "underlying_symbol",
-    ),

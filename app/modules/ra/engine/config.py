@@ -1,0 +1,125 @@
+"""Settings, market sessions and the symbols the engine scans."""
+from dataclasses import dataclass
+from datetime import datetime, time
+from functools import lru_cache
+from zoneinfo import ZoneInfo
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+IST = ZoneInfo("Asia/Kolkata")
+
+
+class AngelSettings(BaseSettings):
+    """Reads ANGEL_* variables from the environment / .env file."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="ANGEL_", env_file=".env", extra="ignore"
+    )
+
+    api_key: str = ""
+    client_code: str = ""
+    pin: str = ""
+    totp_secret: str = ""
+
+    base_url: str = "https://apiconnect.angelbroking.com"
+    client_local_ip: str = "127.0.0.1"
+    client_public_ip: str = "127.0.0.1"
+    mac_address: str = "00:00:00:00:00:00"
+
+    @property
+    def configured(self) -> bool:
+        return all([self.api_key, self.client_code, self.pin, self.totp_secret])
+
+
+class EngineSettings(BaseSettings):
+    """Reads RA_* variables from the environment / .env file."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="RA_", env_file=".env", extra="ignore"
+    )
+
+    enabled: bool = True
+    price_interval_seconds: int = 20        # live price refresh while market is open
+    idle_interval_seconds: int = 600        # refresh while all markets are closed
+    signal_interval_seconds: int = 900      # how often signals are scanned
+    max_live_per_segment: int = 8
+    max_new_per_run: int = 3
+    cooldown_hours: int = 24                # no repeat call on same symbol+strategy
+    swing_max_hold_days: int = 10
+
+
+@lru_cache
+def get_angel_settings() -> AngelSettings:
+    return AngelSettings()
+
+
+@lru_cache
+def get_engine_settings() -> EngineSettings:
+    return EngineSettings()
+
+
+# ---------------------------------------------------------------
+# Market sessions (IST)
+# ---------------------------------------------------------------
+@dataclass(frozen=True)
+class Session:
+    open: time
+    close: time
+    entry_from: time     # earliest time a new call may be created
+    entry_until: time    # latest time a new call may be created
+    square_off: time     # intraday calls are closed from this time
+
+
+_NSE = Session(time(9, 15), time(15, 30), time(9, 30), time(14, 45), time(15, 15))
+_MCX = Session(time(9, 0), time(23, 30), time(9, 30), time(21, 30), time(23, 15))
+
+SESSIONS = {"EQUITY": _NSE, "FO": _NSE, "COMMODITY": _MCX}
+
+
+def is_weekday(now: datetime) -> bool:
+    return now.weekday() < 5
+
+
+def market_open(segment: str, now: datetime) -> bool:
+    s = SESSIONS[segment]
+    return is_weekday(now) and s.open <= now.time() <= s.close
+
+
+def can_enter(segment: str, now: datetime) -> bool:
+    s = SESSIONS[segment]
+    return is_weekday(now) and s.entry_from <= now.time() <= s.entry_until
+
+
+def past_square_off(segment: str, now: datetime) -> bool:
+    return is_weekday(now) and now.time() >= SESSIONS[segment].square_off
+
+
+# ---------------------------------------------------------------
+# What to scan. Edit these lists freely: a name that does not exist
+# in the instruments table is simply skipped and reported.
+# ---------------------------------------------------------------
+@dataclass(frozen=True)
+class Target:
+    segment: str      # EQUITY / FO / COMMODITY
+    product: str      # CASH / FUTURE / OPTION
+    underlying: str
+    profile: str      # DAILY (swing) / INTRADAY
+
+
+EQUITY_SYMBOLS = [
+    "RELIANCE", "TCS", "HDFCBANK", "INFY", "ICICIBANK", "SBIN", "BHARTIARTL",
+    "ITC", "LT", "KOTAKBANK", "AXISBANK", "HINDUNILVR", "BAJFINANCE", "MARUTI",
+    "SUNPHARMA", "TITAN", "NTPC", "ONGC", "ASIANPAINT", "WIPRO",
+]
+INDEX_OPTIONS = ["NIFTY", "BANKNIFTY", "FINNIFTY"]
+STOCK_FUTURES = ["RELIANCE", "HDFCBANK", "ICICIBANK", "SBIN", "INFY", "TCS", "TATASTEEL", "AXISBANK"]
+COMMODITY_FUTURES = ["GOLD", "SILVER", "CRUDEOIL", "NATURALGAS", "COPPER"]
+COMMODITY_OPTIONS = ["CRUDEOIL", "GOLD", "SILVER"]
+
+TARGETS: list[Target] = (
+    [Target("EQUITY", "CASH", s, "DAILY") for s in EQUITY_SYMBOLS]
+    + [Target("FO", "OPTION", s, "INTRADAY") for s in INDEX_OPTIONS]
+    + [Target("FO", "FUTURE", s, "DAILY") for s in STOCK_FUTURES]
+    + [Target("COMMODITY", "FUTURE", s, "DAILY") for s in COMMODITY_FUTURES]
+    + [Target("COMMODITY", "OPTION", s, "INTRADAY") for s in COMMODITY_OPTIONS]
+)

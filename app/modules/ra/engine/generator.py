@@ -1,0 +1,213 @@
+"""Scans the universe, builds calls from real candles + real quotes."""
+import asyncio
+import logging
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.modules.ra.engine import resolver
+from app.modules.ra.engine.angel_client import AngelOneClient
+from app.modules.ra.engine.config import (
+    IST, TARGETS, Target, can_enter, get_engine_settings,
+)
+from app.modules.ra.engine.signals import PROFILES, evaluate
+from app.modules.ra.instruments.call_models import Call
+from app.modules.ra.instruments.call_service import CallService
+
+log = logging.getLogger(__name__)
+
+STRATEGY = {
+    "CASH": "Positional buy",
+    "FUTURE": "Futures trade",
+    "OPTION": "Single strike option trade",
+}
+OPTION_DELTA = 0.5      # ATM option moves ~half as much as the underlying
+
+
+def _tick(instrument) -> float:
+    # Angel One lists tick_size in paise (5 = Rs 0.05)
+    raw = float(instrument.tick_size or 0)
+    return raw / 100 if raw > 0 else 0.05
+
+
+def _round(value: float, tick: float) -> Decimal:
+    return Decimal(str(round(round(value / tick) * tick, 2)))
+
+
+class SignalGenerator:
+
+    def __init__(self, client: AngelOneClient):
+        self.client = client
+        self._lock = asyncio.Lock()
+
+    async def run(
+        self, db: AsyncSession, segment: str | None = None, force: bool = False
+    ) -> dict:
+        if self._lock.locked():
+            return {"skipped": "a signal run is already in progress"}
+
+        async with self._lock:
+            now = datetime.now(IST)
+            cfg = get_engine_settings()
+            skipped: Counter = Counter()
+            created, errors = [], []
+            scanned = 0
+
+            for target in TARGETS:
+                if segment and target.segment != segment:
+                    continue
+                if not force and not can_enter(target.segment, now):
+                    skipped["outside_entry_window"] += 1
+                    continue
+                if len(created) >= cfg.max_new_per_run:
+                    skipped["max_new_per_run_reached"] += 1
+                    continue
+                if await self._live_count(db, target.segment) >= cfg.max_live_per_segment:
+                    skipped["max_live_for_segment"] += 1
+                    continue
+
+                scanned += 1
+                try:
+                    outcome = await self._process(db, target, now, force)
+                except Exception as exc:                      # keep scanning the rest
+                    log.exception("Signal scan failed for %s", target)
+                    errors.append(f"{target.segment}/{target.underlying}: {exc}")
+                    continue
+
+                if isinstance(outcome, str):
+                    skipped[outcome] += 1
+                else:
+                    created.append(outcome)
+
+            return {
+                "scanned": scanned,
+                "created": created,
+                "skipped": dict(skipped),
+                "errors": errors,
+            }
+
+    # -----------------------------------------------------------
+    async def _live_count(self, db, segment: str) -> int:
+        return (
+            await db.execute(
+                select(func.count(Call.id)).where(
+                    Call.segment == segment, Call.status == "live"
+                )
+            )
+        ).scalar_one()
+
+    async def _recent_exists(self, db, target: Target, strategy: str, now) -> bool:
+        cutoff = now.astimezone(timezone.utc) - timedelta(
+            hours=get_engine_settings().cooldown_hours
+        )
+        stmt = select(Call.id).where(
+            Call.segment == target.segment,
+            Call.symbol == target.underlying,
+            Call.strategy == strategy,
+            (Call.status == "live") | (Call.recommended_at >= cutoff),
+        ).limit(1)
+        return (await db.execute(stmt)).first() is not None
+
+    async def _process(self, db, t: Target, now: datetime, force: bool):
+        strategy = STRATEGY[t.product]
+        if await self._recent_exists(db, t, strategy, now):
+            return "live_or_recent_call_exists"
+
+        profile = PROFILES[t.profile]
+        today = now.date()
+
+        # instrument whose candles drive the signal
+        if t.product == "CASH":
+            ref = await resolver.equity(db, t.underlying)
+        else:
+            ref = await resolver.near_future(db, t.segment, t.underlying, today)
+        if ref is None:
+            return "instrument_not_found"
+
+        candles = await self.client.candles(
+            ref.exchange, ref.provider_token, profile.interval,
+            now - timedelta(days=profile.lookback_days), now,
+        )
+        if not candles:
+            return "no_candles"
+        if not force and candles[-1].ts.astimezone(IST).date() != today:
+            return "no_fresh_candles"          # holiday or data not updated
+
+        signal = evaluate(candles, profile)
+        if signal is None:
+            return "no_signal"
+        if t.product == "CASH" and signal.direction == "SELL":
+            return "short_not_allowed_for_cash"
+
+        ref_ltp = (
+            await self.client.ltp({ref.exchange: [ref.provider_token]})
+        ).get((ref.exchange, ref.provider_token))
+        if not ref_ltp or ref_ltp <= 0:
+            return "no_ltp"
+
+        # ----- build the leg -----
+        if t.product in ("CASH", "FUTURE"):
+            leg_ins, action, entry = ref, signal.direction, ref_ltp
+            sign = 1 if action == "BUY" else -1
+            target_price = entry + sign * signal.tgt_distance
+            stop_loss = entry - sign * signal.sl_distance
+        else:
+            option_type = "CE" if signal.direction == "BUY" else "PE"
+            leg_ins = await resolver.atm_option(
+                db, t.segment, t.underlying, option_type, ref_ltp, today
+            )
+            if leg_ins is None:
+                return "option_not_found"
+            entry = (
+                await self.client.ltp({leg_ins.exchange: [leg_ins.provider_token]})
+            ).get((leg_ins.exchange, leg_ins.provider_token))
+            if not entry or entry <= 0:
+                return "no_option_ltp"
+            action = "BUY"
+            target_price = entry + OPTION_DELTA * signal.tgt_distance
+            stop_loss = max(entry - OPTION_DELTA * signal.sl_distance, entry * 0.5)
+
+        tick = _tick(leg_ins)
+        entry_d = _round(entry, tick)
+        target_d = _round(target_price, tick)
+        stop_d = _round(stop_loss, tick)
+
+        valid = (
+            stop_d < entry_d < target_d if action == "BUY"
+            else target_d < entry_d < stop_d
+        )
+        if not valid or stop_d <= 0:
+            return "invalid_levels"
+
+        call = await CallService(db).create_call(
+            segment=t.segment,
+            strategy=strategy,
+            sentiment=signal.sentiment,
+            status="live",
+            symbol=t.underlying,
+            time_horizon=profile.horizon,
+            rationale=signal.rationale,
+            recommended_at=now.astimezone(timezone.utc),
+            price_updated_at=now.astimezone(timezone.utc),
+            legs=[{
+                "instrument_id": leg_ins.id,
+                "action": action,
+                "lots": 1,
+                "entry_price": entry_d,
+                "target_price": target_d,
+                "stop_loss": stop_d,
+                "current_price": entry_d,
+            }],
+        )
+        log.info("Created call %s %s %s", call.id, t.underlying, strategy)
+        return {
+            "id": str(call.id),
+            "segment": t.segment,
+            "symbol": t.underlying,
+            "strategy": strategy,
+            "sentiment": signal.sentiment,
+            "trading_symbol": leg_ins.trading_symbol,
+        }

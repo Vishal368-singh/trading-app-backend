@@ -1,22 +1,17 @@
-from datetime import date
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.ra.instruments.service import (
-    InstrumentMasterService,
-)
-
+from app.db.session import get_db
+from app.modules.ra.instruments.call_schemas import CallListResponse
+from app.modules.ra.instruments.call_service import CallService
 from app.modules.ra.instruments.schemas import (
     InstrumentResponse,
-    InstrumentListResponse,
     InstrumentSummaryResponse,
 )
-
-# Replace this import if your database dependency has a different path.
-from app.db.session import get_db
-
+from app.modules.ra.instruments.service import InstrumentMasterService
 
 router = APIRouter(
     prefix="/instruments",
@@ -24,162 +19,105 @@ router = APIRouter(
 )
 
 
-# =========================
-# INSTRUMENT SUMMARY
-# =========================
-
-@router.get(
-    "/summary",
-    response_model=InstrumentSummaryResponse,
-)
-async def get_instrument_summary(
-    db: AsyncSession = Depends(get_db),
-):
-    service = InstrumentMasterService(db)
-
-    result = await service.get_instrument_summary()
-
-    return {
-        "success": True,
-        **result,
-    }
+# ---------------------------------------------------------------
+# Subscription hook (placeholder)
+# ---------------------------------------------------------------
+# Later: read the logged-in user, check their Equity / F&O / Commodity
+# subscription, and return False when they are not subscribed.
+# While it returns True, everyone can see live calls.
+async def allow_live_calls() -> bool:
+    return True
 
 
-# =========================
-# EQUITY INSTRUMENTS
-# =========================
-
-@router.get(
-    "/equity",
-    response_model=InstrumentListResponse,
-)
-async def get_equity_instruments(
+# ---------------------------------------------------------------
+# Shared query params for all three call APIs
+# ---------------------------------------------------------------
+def call_filters(
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=500),
-    exchange: str | None = None,
-    search: str | None = None,
-    db: AsyncSession = Depends(get_db),
-):
-
-    service = InstrumentMasterService(db)
-
-    result = await service.get_instruments(
-        segment="EQUITY",
-        page=page,
-        page_size=page_size,
-        exchange=exchange,
-        search=search,
+    status: Literal["live", "exited"] | None = None,
+    instrument_type: str | None = Query(
+        None,
+        description="One or more comma separated types, e.g. OPTIDX,OPTSTK or FUTIDX",
+    ),
+) -> dict:
+    types = (
+        [t.strip().upper() for t in instrument_type.split(",") if t.strip()]
+        if instrument_type
+        else None
     )
-
     return {
-        "success": True,
-        **result,
+        "page": page,
+        "page_size": page_size,
+        "status": status,
+        "instrument_types": types,
     }
 
 
-# =========================
-# F&O INSTRUMENTS
-# =========================
+async def _list_calls(
+    segment: str,
+    filters: dict,
+    db: AsyncSession,
+    include_live: bool,
+):
+    result = await CallService(db).get_calls(
+        segment=segment,
+        include_live=include_live,
+        **filters,
+    )
+    return {"success": True, **result}
 
-@router.get(
-    "/fo",
-    response_model=InstrumentListResponse,
-)
-async def get_fo_instruments(
-    page: int = Query(1, ge=1),
-    page_size: int = Query(50, ge=1, le=500),
-    exchange: str | None = None,
-    instrument_type: str | None = None,
-    search: str | None = None,
-    underlying_symbol: str | None = None,
-    expiry_date: date | None = None,
-    option_type: str | None = None,
+
+# =========================
+# INSTRUMENT SUMMARY (unchanged)
+# =========================
+@router.get("/summary", response_model=InstrumentSummaryResponse)
+async def get_instrument_summary(db: AsyncSession = Depends(get_db)):
+    result = await InstrumentMasterService(db).get_instrument_summary()
+    return {"success": True, **result}
+
+
+# =========================
+# CALLS
+# =========================
+@router.get("/equity", response_model=CallListResponse)
+async def get_equity_calls(
+    filters: dict = Depends(call_filters),
+    include_live: bool = Depends(allow_live_calls),
     db: AsyncSession = Depends(get_db),
 ):
-
-    service = InstrumentMasterService(db)
-
-    result = await service.get_instruments(
-        segment="FO",
-        page=page,
-        page_size=page_size,
-        exchange=exchange,
-        instrument_type=instrument_type,
-        search=search,
-        underlying_symbol=underlying_symbol,
-        expiry_date=expiry_date,
-        option_type=option_type,
-    )
-
-    return {
-        "success": True,
-        **result,
-    }
+    return await _list_calls("EQUITY", filters, db, include_live)
 
 
-# =========================
-# COMMODITY INSTRUMENTS
-# =========================
-
-@router.get(
-    "/commodities",
-    response_model=InstrumentListResponse,
-)
-async def get_commodity_instruments(
-    page: int = Query(1, ge=1),
-    page_size: int = Query(50, ge=1, le=500),
-    exchange: str | None = None,
-    instrument_type: str | None = None,
-    search: str | None = None,
-    underlying_symbol: str | None = None,
-    expiry_date: date | None = None,
-    option_type: str | None = None,
+@router.get("/fo", response_model=CallListResponse)
+async def get_fo_calls(
+    filters: dict = Depends(call_filters),
+    include_live: bool = Depends(allow_live_calls),
     db: AsyncSession = Depends(get_db),
 ):
+    return await _list_calls("FO", filters, db, include_live)
 
-    service = InstrumentMasterService(db)
 
-    result = await service.get_instruments(
-        segment="COMMODITY",
-        page=page,
-        page_size=page_size,
-        exchange=exchange,
-        instrument_type=instrument_type,
-        search=search,
-        underlying_symbol=underlying_symbol,
-        expiry_date=expiry_date,
-        option_type=option_type,
-    )
-
-    return {
-        "success": True,
-        **result,
-    }
+@router.get("/commodities", response_model=CallListResponse)
+async def get_commodity_calls(
+    filters: dict = Depends(call_filters),
+    include_live: bool = Depends(allow_live_calls),
+    db: AsyncSession = Depends(get_db),
+):
+    return await _list_calls("COMMODITY", filters, db, include_live)
 
 
 # =========================
-# INSTRUMENT DETAILS
+# INSTRUMENT DETAILS (unchanged, keep last)
 # =========================
-
-@router.get(
-    "/{instrument_id}",
-    response_model=InstrumentResponse,
-)
+@router.get("/{instrument_id}", response_model=InstrumentResponse)
 async def get_instrument_details(
     instrument_id: UUID,
     db: AsyncSession = Depends(get_db),
 ):
-
-    service = InstrumentMasterService(db)
-
-    instrument = await service.get_instrument_by_id(
+    instrument = await InstrumentMasterService(db).get_instrument_by_id(
         instrument_id
     )
-
     if not instrument:
-        raise HTTPException(
-            status_code=404,
-            detail="Instrument not found",
-        )
-
+        raise HTTPException(status_code=404, detail="Instrument not found")
     return instrument
