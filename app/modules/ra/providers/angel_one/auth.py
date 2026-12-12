@@ -1,7 +1,7 @@
 
 import pyotp
 
-from app.core.config import settings
+from app.modules.ra.engine.config import get_angel_settings
 from app.modules.ra.providers.angel_one.client import (
     AngelOneClient,
     AngelOneAPIError,
@@ -9,24 +9,20 @@ from app.modules.ra.providers.angel_one.client import (
 
 
 async def generate_angel_session() -> dict:
-    if not all([
-        settings.ANGEL_API_KEY,
-        settings.ANGEL_CLIENT_CODE,
-        settings.ANGEL_PASSWORD,
-        settings.ANGEL_TOTP_SECRET,
-    ]):
+    settings = get_angel_settings()
+    if not settings.configured:
         raise AngelOneAPIError(
             "Angel One credentials are not configured."
         )
 
-    totp = pyotp.TOTP(settings.ANGEL_TOTP_SECRET).now()
+    totp = pyotp.TOTP(settings.totp_secret).now()
 
     client = AngelOneClient()
 
     try:
         session = await client.login(
-            client_code=settings.ANGEL_CLIENT_CODE,
-            password=settings.ANGEL_PASSWORD,
+            client_code=settings.client_code,
+            password=settings.pin,
             totp=totp,
         )
 

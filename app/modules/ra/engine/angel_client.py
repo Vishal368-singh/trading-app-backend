@@ -61,8 +61,8 @@ class AngelOneClient:
         self._transport = transport
         self._jwt: str | None = None
         self._login_lock = asyncio.Lock()
-        self._quote_gate = _Throttle(1.1)
-        self._candle_gate = _Throttle(0.4)
+        self._quote_gate = _Throttle(self.settings.quote_min_interval_seconds)
+        self._candle_gate = _Throttle(self.settings.candle_min_interval_seconds)
 
     # ---------------- auth ----------------
     def _headers(self, auth: bool) -> dict:
@@ -113,7 +113,7 @@ class AngelOneClient:
 
             async with httpx.AsyncClient(
                 base_url=self.settings.base_url,
-                timeout=30.0,
+                timeout=self.settings.timeout_seconds,
                 transport=self._transport,
             ) as http:
                 resp = await http.post(path, json=payload, headers=self._headers(auth))

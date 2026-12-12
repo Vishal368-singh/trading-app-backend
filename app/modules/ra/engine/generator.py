@@ -19,11 +19,19 @@ from app.modules.ra.instruments.call_service import CallService
 
 log = logging.getLogger(__name__)
 
+# Labels match the banner text in the app design
 STRATEGY = {
-    "CASH": "Positional buy",
-    "FUTURE": "Futures trade",
-    "OPTION": "Single strike option trade",
+    ("EQUITY", "CASH"): "Equity delivery trade",
+    ("FO", "FUTURE"): "Futures trade",
+    ("FO", "OPTION"): "Single strike option trade",
+    ("COMMODITY", "FUTURE"): "Commodity futures trade",
+    ("COMMODITY", "OPTION"): "Commodity option trade",
 }
+
+
+def strategy_name(segment: str, product: str) -> str:
+    return STRATEGY[(segment, product)]
+
 OPTION_DELTA = 0.5      # ATM option moves ~half as much as the underlying
 
 
@@ -82,6 +90,11 @@ class SignalGenerator:
                 else:
                     created.append(outcome)
 
+
+            log.info(
+                "signal run: segment=%s force=%s scanned=%d created=%d skipped=%s errors=%d",
+                segment or "ALL", force, scanned, len(created), dict(skipped), len(errors),
+            )
             return {
                 "scanned": scanned,
                 "created": created,
@@ -94,7 +107,9 @@ class SignalGenerator:
         return (
             await db.execute(
                 select(func.count(Call.id)).where(
-                    Call.segment == segment, Call.status == "live"
+                    Call.segment == segment,
+                    Call.status == "live",
+                    Call.approval_status != "rejected",
                 )
             )
         ).scalar_one()
@@ -107,28 +122,35 @@ class SignalGenerator:
             Call.segment == target.segment,
             Call.symbol == target.underlying,
             Call.strategy == strategy,
-            (Call.status == "live") | (Call.recommended_at >= cutoff),
+            ((Call.status == "live") & (Call.approval_status != "rejected"))
+            | (Call.recommended_at >= cutoff),
         ).limit(1)
         return (await db.execute(stmt)).first() is not None
 
     async def _process(self, db, t: Target, now: datetime, force: bool):
-        strategy = STRATEGY[t.product]
+        cfg = get_engine_settings()
+        strategy = strategy_name(t.segment, t.product)
         if await self._recent_exists(db, t, strategy, now):
             return "live_or_recent_call_exists"
 
         profile = PROFILES[t.profile]
         today = now.date()
 
-        # instrument whose candles drive the signal
+        # ref = instrument we trade / quote. signal_ref = instrument whose candles drive the signal.
         if t.product == "CASH":
             ref = await resolver.equity(db, t.underlying)
+            signal_ref = ref
         else:
             ref = await resolver.near_future(db, t.segment, t.underlying, today)
-        if ref is None:
+            signal_ref = ref
+            if t.product == "FUTURE" and t.segment == "FO":
+                # a single futures contract has too little history: read the trend off the cash stock
+                signal_ref = (await resolver.equity(db, t.underlying)) or ref
+        if ref is None or signal_ref is None:
             return "instrument_not_found"
 
         candles = await self.client.candles(
-            ref.exchange, ref.provider_token, profile.interval,
+            signal_ref.exchange, signal_ref.provider_token, profile.interval,
             now - timedelta(days=profile.lookback_days), now,
         )
         if not candles:
@@ -192,10 +214,15 @@ class SignalGenerator:
             rationale=signal.rationale,
             recommended_at=now.astimezone(timezone.utc),
             price_updated_at=now.astimezone(timezone.utc),
+                        # RA_AUTO_APPROVE=true -> visible in the app now; false -> waits for an admin
+            approval_status="approved" if cfg.auto_approve else "pending",
+            approved_at=now.astimezone(timezone.utc) if cfg.auto_approve else None,
+            reviewed_by="auto" if cfg.auto_approve else None,
+            source="engine",
             legs=[{
                 "instrument_id": leg_ins.id,
                 "action": action,
-                "lots": 1,
+                "lots": get_engine_settings().equity_quantity if t.product == "CASH" else 1,
                 "entry_price": entry_d,
                 "target_price": target_d,
                 "stop_loss": stop_d,
@@ -203,6 +230,7 @@ class SignalGenerator:
             }],
         )
         log.info("Created call %s %s %s", call.id, t.underlying, strategy)
+        
         return {
             "id": str(call.id),
             "segment": t.segment,

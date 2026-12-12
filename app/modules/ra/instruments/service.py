@@ -1,9 +1,11 @@
 
 from decimal import Decimal
-from sqlalchemy import func,select
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from uuid import UUID
+
+from app.core.config import settings
 
 from app.modules.ra.instruments.master_client import (
     AngelOneInstrumentMasterClient,
@@ -16,11 +18,110 @@ from app.modules.ra.instruments.models import Instrument
 
 class InstrumentMasterService:
 
-    BATCH_SIZE = 1000
-
     def __init__(self, db: AsyncSession):
         self.db = db
         self.client = AngelOneInstrumentMasterClient()
+        self.batch_size = settings.INSTRUMENT_MASTER_BATCH_SIZE
+
+
+    async def sync_all_instruments(self) -> dict:
+        """Refresh the complete Angel One snapshot atomically."""
+        raw_data = await self.client.download()
+        if not raw_data:
+            raise ValueError("Angel One returned an empty instrument master; existing data was kept active.")
+
+        equities = AngelOneInstrumentNormalizer.normalize_equity(raw_data)
+        derivatives = AngelOneInstrumentNormalizer.normalize_fo(raw_data)
+        if not equities or not derivatives:
+            raise ValueError(
+                "Instrument master did not contain both equity and derivative records; "
+                "existing data was kept active."
+            )
+
+        instruments = [*equities, *derivatives]
+        current_result = await self.db.execute(
+            select(Instrument.segment, func.count(Instrument.id))
+            .where(Instrument.provider == "angel_one", Instrument.is_active.is_(True))
+            .group_by(Instrument.segment)
+        )
+        current_counts = dict(current_result.all())
+        incoming_counts = {
+            "EQUITY": len(equities),
+            "FO": sum(item.segment == "FO" for item in derivatives),
+            "COMMODITY": sum(item.segment == "COMMODITY" for item in derivatives),
+        }
+        for segment, current_count in current_counts.items():
+            if current_count >= 100 and incoming_counts.get(segment, 0) < current_count * 0.5:
+                raise ValueError(
+                    f"Instrument master returned fewer than half the active {segment} rows; "
+                    "existing data was kept active."
+                )
+
+        try:
+            # Keep old rows for call history, but hide contracts absent from the new snapshot.
+            await self.db.execute(
+                update(Instrument)
+                .where(Instrument.provider == "angel_one")
+                .values(is_active=False)
+            )
+
+            for start in range(0, len(instruments), self.batch_size):
+                batch = instruments[start : start + self.batch_size]
+                records = [
+                    {
+                        "provider": item.provider,
+                        "provider_token": item.provider_token,
+                        "exchange": item.exchange,
+                        "symbol": item.symbol,
+                        "trading_symbol": item.trading_symbol,
+                        "name": item.name,
+                        "segment": item.segment,
+                        "instrument_type": item.instrument_type,
+                        "series": item.series,
+                        "lot_size": item.lot_size,
+                        "tick_size": Decimal(item.raw_tick_size),
+                        "raw_data": item.raw_data,
+                        "expiry_date": getattr(item, "expiry_date", None),
+                        "strike_price": getattr(item, "strike_price", None),
+                        "option_type": getattr(item, "option_type", None),
+                        "underlying_symbol": getattr(item, "underlying_symbol", None),
+                        "is_active": True,
+                        "updated_at": func.now(),
+                    }
+                    for item in batch
+                ]
+                statement = insert(Instrument).values(records)
+                statement = statement.on_conflict_do_update(
+                    constraint="uq_instrument_provider_exchange_token",
+                    set_={
+                        key: getattr(statement.excluded, key)
+                        for key in (
+                            "symbol", "trading_symbol", "name", "segment",
+                            "instrument_type", "series", "lot_size", "tick_size",
+                            "raw_data", "expiry_date", "strike_price", "option_type",
+                            "underlying_symbol", "is_active", "updated_at",
+                        )
+                    },
+                )
+                await self.db.execute(statement)
+
+            await self.db.commit()
+        except Exception:
+            await self.db.rollback()
+            raise
+
+        counts = {
+            "EQUITY": len(equities),
+            "FO": sum(item.segment == "FO" for item in derivatives),
+            "COMMODITY": sum(item.segment == "COMMODITY" for item in derivatives),
+        }
+        return {
+            "provider": "angel_one",
+            "raw_records": len(raw_data),
+            "normalized_records": len(instruments),
+            "saved_or_updated": len(instruments),
+            "active_by_segment": counts,
+        }
 
     #equity
     async def fetch_equity_instruments(self):
@@ -47,8 +148,8 @@ class InstrumentMasterService:
         total_processed = 0
 
         try:
-            for start in range(0, len(instruments), self.BATCH_SIZE):
-                batch = instruments[start:start + self.BATCH_SIZE]
+            for start in range(0, len(instruments), self.batch_size):
+                batch = instruments[start:start + self.batch_size]
 
                 records = []
 
@@ -141,10 +242,10 @@ class InstrumentMasterService:
         total_processed = 0
 
         try:
-            for start in range(0, len(instruments), self.BATCH_SIZE):
+            for start in range(0, len(instruments), self.batch_size):
 
                 batch = instruments[
-                    start:start + self.BATCH_SIZE
+                    start:start + self.batch_size
                 ]
 
                 records = []

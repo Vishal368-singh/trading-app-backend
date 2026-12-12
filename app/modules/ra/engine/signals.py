@@ -22,6 +22,8 @@ class Profile:
 PROFILES = {
     "DAILY": Profile("DAILY", "ONE_DAY", 150, 20, 50, (52, 70), (30, 48),
                      1.5, 3.0, "Swing", "daily"),
+    "HOURLY": Profile("HOURLY", "ONE_HOUR", 45, 20, 50, (52, 70), (30, 48),
+                      1.5, 3.0, "Short term", "hourly"),
     "INTRADAY": Profile("INTRADAY", "FIFTEEN_MINUTE", 10, 9, 21, (52, 70), (30, 48),
                         1.2, 2.4, "Intraday", "15-minute"),
 }
@@ -79,13 +81,18 @@ def atr(candles: list[Candle], period: int = 14) -> float | None:
     return value
 
 
+def min_bars(p: Profile) -> int:
+    """Candles needed before the rule can be trusted (slow EMA + RSI/ATR warm-up)."""
+    return max(p.slow + 30, 60)
+
+
 # ---------------- signal rule ----------------
 def evaluate(candles: list[Candle], p: Profile) -> Signal | None:
     """
     BUY  : close > fast EMA > slow EMA, fast EMA rising, RSI(14) in bull band
     SELL : close < fast EMA < slow EMA, fast EMA falling, RSI(14) in bear band
     """
-    if len(candles) < max(p.slow * 2, 60):
+    if len(candles) < min_bars(p):
         return None
 
     closes = [c.close for c in candles]

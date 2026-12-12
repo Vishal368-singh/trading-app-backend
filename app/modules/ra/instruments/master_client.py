@@ -1,21 +1,18 @@
 
 import httpx
 
+from app.core.config import settings
+
 
 class InstrumentMasterError(Exception):
     """Raised when instrument master download fails."""
 
 
 class AngelOneInstrumentMasterClient:
-    URL = (
-        "https://margincalculator.angelone.in/"
-        "OpenAPI_File/files/OpenAPIScripMaster.json"
-    )
-
     async def download(self) -> list[dict]:
         try:
-            async with httpx.AsyncClient(timeout=60.0) as client:
-                response = await client.get(self.URL)
+            async with httpx.AsyncClient(timeout=settings.INSTRUMENT_MASTER_TIMEOUT_SECONDS) as client:
+                response = await client.get(settings.INSTRUMENT_MASTER_URL)
                 response.raise_for_status()
 
                 data = response.json()

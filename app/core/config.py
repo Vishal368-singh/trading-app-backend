@@ -1,4 +1,4 @@
-
+"""Application settings loaded from environment variables and the project .env file."""
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -7,31 +7,29 @@ class Settings(BaseSettings):
     APP_ENV: str = "development"
     DEBUG: bool = False
     API_V1_PREFIX: str = "/api/v1"
+    SERVER_HOST: str = "0.0.0.0"
+    PORT: int = 8000
 
     DATABASE_URL: str
+    DB_POOL_SIZE: int = 10
+    DB_MAX_OVERFLOW: int = 20
+    DB_POOL_TIMEOUT_SECONDS: int = 30
+    DB_POOL_RECYCLE_SECONDS: int = 1800
+    DB_POOL_PRE_PING: bool = True
 
-    # Authentication
     JWT_SECRET_KEY: str
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
-    # Market Data Configuration
     MARKET_DATA_PROVIDER: str = "mock"
-
-    # Angel One SmartAPI
-    ANGEL_API_KEY: str = ""
-    ANGEL_CLIENT_CODE: str = ""
-    ANGEL_PASSWORD: str = ""
-    ANGEL_TOTP_SECRET: str = ""
-
-        # Angel One request metadata
-    ANGEL_CLIENT_LOCAL_IP: str = ""
-    ANGEL_CLIENT_PUBLIC_IP: str = ""
-    ANGEL_MAC_ADDRESS: str = ""
+    INSTRUMENT_MASTER_TIMEOUT_SECONDS: float = 60.0
+    INSTRUMENT_MASTER_URL: str = "https://margincalculator.angelone.in/OpenAPI_File/files/OpenAPIScripMaster.json"
+    INSTRUMENT_MASTER_BATCH_SIZE: int = 1000
 
     model_config = SettingsConfigDict(
         env_file=".env",
+        env_file_encoding="utf-8",
         extra="ignore",
     )
 

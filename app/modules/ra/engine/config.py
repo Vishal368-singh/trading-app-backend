@@ -25,6 +25,9 @@ class AngelSettings(BaseSettings):
     client_local_ip: str = "127.0.0.1"
     client_public_ip: str = "127.0.0.1"
     mac_address: str = "00:00:00:00:00:00"
+    timeout_seconds: float = 30.0
+    quote_min_interval_seconds: float = 1.1
+    candle_min_interval_seconds: float = 0.4
 
     @property
     def configured(self) -> bool:
@@ -39,13 +42,21 @@ class EngineSettings(BaseSettings):
     )
 
     enabled: bool = True
+    auto_approve: bool = True            # RA_AUTO_APPROVE controls immediate publication
     price_interval_seconds: int = 20        # live price refresh while market is open
     idle_interval_seconds: int = 600        # refresh while all markets are closed
     signal_interval_seconds: int = 900      # how often signals are scanned
+    instrument_sync_interval_seconds: int = 86400  # refresh the full instrument master daily
+    instrument_sync_retry_seconds: int = 3600       # retry a failed master refresh hourly
     max_live_per_segment: int = 8
     max_new_per_run: int = 3
     cooldown_hours: int = 24                # no repeat call on same symbol+strategy
     swing_max_hold_days: int = 10
+    pending_ttl_hours: int = 12             # unapproved calls are dropped after this long
+    equity_quantity: int = 1                # shares per equity call (P&L is per this quantity)
+    admin_api_key: str = ""                 # required header X-Admin-Key for admin endpoints
+    log_dir: str = "logs"                   # ra_engine.log and ra_audit.log are written here
+    log_level: str = "INFO"
 
 
 @lru_cache
@@ -103,7 +114,7 @@ class Target:
     segment: str      # EQUITY / FO / COMMODITY
     product: str      # CASH / FUTURE / OPTION
     underlying: str
-    profile: str      # DAILY (swing) / INTRADAY
+    profile: str      # DAILY (swing) / HOURLY (short term) / INTRADAY
 
 
 EQUITY_SYMBOLS = [
@@ -120,6 +131,6 @@ TARGETS: list[Target] = (
     [Target("EQUITY", "CASH", s, "DAILY") for s in EQUITY_SYMBOLS]
     + [Target("FO", "OPTION", s, "INTRADAY") for s in INDEX_OPTIONS]
     + [Target("FO", "FUTURE", s, "DAILY") for s in STOCK_FUTURES]
-    + [Target("COMMODITY", "FUTURE", s, "DAILY") for s in COMMODITY_FUTURES]
+    + [Target("COMMODITY", "FUTURE", s, "HOURLY") for s in COMMODITY_FUTURES]
     + [Target("COMMODITY", "OPTION", s, "INTRADAY") for s in COMMODITY_OPTIONS]
 )

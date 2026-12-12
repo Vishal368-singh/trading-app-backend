@@ -1,6 +1,7 @@
 """Refreshes live prices and exits calls on target / stop-loss / time rules."""
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,7 +12,7 @@ from app.modules.ra.engine.config import (
     IST, get_engine_settings, past_square_off,
 )
 from app.modules.ra.instruments.call_models import Call, CallLeg
-from app.modules.ra.instruments.call_service import calculate_metrics
+from app.modules.ra.instruments.call_service import calculate_metrics, levels_hit
 
 log = logging.getLogger(__name__)
 
@@ -26,19 +27,9 @@ def decide_exit(call: Call, now: datetime, price_is_fresh: bool) -> str | None:
             return "contract_expired"
 
     if price_is_fresh and len(call.legs) == 1:
-        leg = call.legs[0]
-        cur, target, stop = leg.current_price, leg.target_price, leg.stop_loss
-        if cur is not None and target is not None and stop is not None:
-            if leg.action == "BUY":
-                if cur >= target:
-                    return "target_hit"
-                if cur <= stop:
-                    return "stop_loss_hit"
-            else:
-                if cur <= target:
-                    return "target_hit"
-                if cur >= stop:
-                    return "stop_loss_hit"
+        hit = levels_hit(call.legs[0])
+        if hit:
+            return hit
 
     if call.time_horizon == "Intraday":
         if recommended.date() < today:
@@ -62,12 +53,15 @@ class PriceTracker:
         calls = (
             await db.execute(
                 select(Call)
-                .where(Call.status == "live")
+                .where(
+                    Call.status == "live",
+                    Call.approval_status.in_(("pending", "approved")),
+                )
                 .options(selectinload(Call.legs).joinedload(CallLeg.instrument))
             )
         ).scalars().all()
         if not calls:
-            return {"live_calls": 0, "prices_updated": 0, "exited": []}
+            return {"live_calls": 0, "prices_updated": 0, "exited": [], "expired_unapproved": []}
 
         wanted: dict[str, list[str]] = {}
         for call in calls:
@@ -77,18 +71,28 @@ class PriceTracker:
                 )
         prices = await self.client.ltp(wanted)
 
-        updated, exited = 0, []
+        ttl = timedelta(hours=get_engine_settings().pending_ttl_hours)
+        updated, exited, expired = 0, [], []
         for call in calls:
             fresh = False
             for leg in call.legs:
                 key = (leg.instrument.exchange, leg.instrument.provider_token)
                 price = prices.get(key)
                 if price and price > 0:
-                    leg.current_price = round(price, 2)
+                    leg.current_price = Decimal(str(round(price, 2)))
                     fresh = True
                     updated += 1
             if fresh:
                 call.price_updated_at = now.astimezone(timezone.utc)
+
+            if call.approval_status == "pending":
+                # prices keep updating so the admin sees fresh numbers, but nothing exits;
+                # a call nobody approved in time is dropped instead of going stale
+                if datetime.now(timezone.utc) - call.created_at > ttl:
+                    call.approval_status = "rejected"
+                    call.rejection_reason = "expired_unapproved"
+                    expired.append(str(call.id))
+                continue
 
             reason = decide_exit(call, now, price_is_fresh=fresh)
             if reason and all(l.current_price is not None for l in call.legs):
@@ -100,4 +104,14 @@ class PriceTracker:
                 exited.append({"id": str(call.id), "symbol": call.symbol, "reason": reason})
 
         await db.commit()
-        return {"live_calls": len(calls), "prices_updated": updated, "exited": exited}
+        if exited or expired:
+            log.info("price run: live=%d updated=%d exited=%s expired=%s",
+                     len(calls), updated, exited, expired)
+        else:
+            log.debug("price run: live=%d updated=%d", len(calls), updated)
+        return {
+            "live_calls": len(calls),
+            "prices_updated": updated,
+            "exited": exited,
+            "expired_unapproved": expired,
+        }

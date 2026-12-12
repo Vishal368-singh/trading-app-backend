@@ -1,7 +1,7 @@
 
 import httpx
 
-from app.core.config import settings
+from app.modules.ra.engine.config import get_angel_settings
 
 
 class AngelOneAPIError(Exception):
@@ -9,24 +9,24 @@ class AngelOneAPIError(Exception):
 
 
 class AngelOneClient:
-    BASE_URL = "https://apiconnect.angelone.in"
-
     LOGIN_ENDPOINT = (
         "/rest/auth/angelbroking/user/v1/loginByPassword"
     )
 
     def __init__(self):
+        self.settings = get_angel_settings()
         self.client = httpx.AsyncClient(
-            base_url=self.BASE_URL,
-            timeout=30.0,
+            base_url=self.settings.base_url,
+            timeout=self.settings.timeout_seconds,
         )
 
     def _get_headers(self, authorization: str | None = None) -> dict:
+        settings = self.settings
         required = {
-            "API key": settings.ANGEL_API_KEY,
-            "Local IP": settings.ANGEL_CLIENT_LOCAL_IP,
-            "Public IP": settings.ANGEL_CLIENT_PUBLIC_IP,
-            "MAC address": settings.ANGEL_MAC_ADDRESS,
+            "API key": settings.api_key,
+            "Local IP": settings.client_local_ip,
+            "Public IP": settings.client_public_ip,
+            "MAC address": settings.mac_address,
         }
 
         missing = [
@@ -44,10 +44,10 @@ class AngelOneClient:
             "Accept": "application/json",
             "X-UserType": "USER",
             "X-SourceID": "WEB",
-            "X-ClientLocalIP": settings.ANGEL_CLIENT_LOCAL_IP,
-            "X-ClientPublicIP": settings.ANGEL_CLIENT_PUBLIC_IP,
-            "X-MACAddress": settings.ANGEL_MAC_ADDRESS,
-            "X-PrivateKey": settings.ANGEL_API_KEY,
+            "X-ClientLocalIP": settings.client_local_ip,
+            "X-ClientPublicIP": settings.client_public_ip,
+            "X-MACAddress": settings.mac_address,
+            "X-PrivateKey": settings.api_key,
         }
 
         if authorization:

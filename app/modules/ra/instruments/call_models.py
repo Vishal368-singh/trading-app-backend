@@ -11,6 +11,7 @@ from sqlalchemy import (
     String,
     Text,
     Uuid,
+    func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -24,11 +25,13 @@ class Call(Base):
 
     __table_args__ = (
         Index(
-            "ix_calls_segment_status_recommended",
+            "ix_calls_listing",
             "segment",
+            "approval_status",
             "status",
             "recommended_at",
         ),
+        Index("ix_calls_approval_created", "approval_status", "created_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -41,6 +44,15 @@ class Call(Base):
     strategy: Mapped[str] = mapped_column(String(100), nullable=False)
     sentiment: Mapped[str] = mapped_column(String(20), nullable=False)  # bullish / bearish / neutral
     status: Mapped[str] = mapped_column(String(10), nullable=False)     # live / exited
+
+    # pending -> approved / rejected. Only "approved" calls reach the app.
+    approval_status: Mapped[str] = mapped_column(
+        String(10), nullable=False, default="pending", server_default="approved"
+    )
+    # engine (automatic) / admin (typed in by an admin) / backfill (historical simulation)
+    source: Mapped[str] = mapped_column(
+        String(10), nullable=False, default="engine", server_default="engine"
+    )
 
     symbol: Mapped[str] = mapped_column(String(100), nullable=False)
     logo_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
@@ -62,6 +74,15 @@ class Call(Base):
     exited_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    approved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    reviewed_by: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    rejection_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
     legs: Mapped[list["CallLeg"]] = relationship(
         back_populates="call",
@@ -87,7 +108,7 @@ class CallLeg(Base):
     sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
     action: Mapped[str] = mapped_column(String(4), nullable=False)  # BUY / SELL
-    lots: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    lots: Mapped[int] = mapped_column(Integer, default=1, nullable=False)   # equity: share quantity
 
     entry_price: Mapped[Decimal] = mapped_column(Numeric(20, 2), nullable=False)
     target_price: Mapped[Decimal | None] = mapped_column(Numeric(20, 2), nullable=True)
