@@ -186,8 +186,9 @@ class CallService:
         status: str | None = None,
         instrument_types: list[str] | None = None,
         include_live: bool = True,
-        approval_status: str | None = "approved",   # the app only ever sees approved calls
+        approval_status: str | None = "approved",   # public calls default to approved only
         source: str | None = None,
+        include_admin_fields: bool = False,
     ) -> dict:
 
         filters = []
@@ -229,12 +230,11 @@ class CallService:
             )
         ).scalars().all()
 
-        admin = approval_status != "approved"
         return {
             "total": total,
             "page": page,
             "page_size": page_size,
-            "data": [to_response(call, admin=admin) for call in rows],
+            "data": [to_response(call, admin=include_admin_fields) for call in rows],
         }
 
     # -----------------------------------------------------------

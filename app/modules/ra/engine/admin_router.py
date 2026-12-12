@@ -63,6 +63,7 @@ async def list_calls(
     result = await CallService(db).get_calls(
         segment=segment, page=page, page_size=page_size, status=status,
         approval_status=approval_status or "pending", source=source,
+        include_admin_fields=True,
     )
     return {"success": True, **result}
 
