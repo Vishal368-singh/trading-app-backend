@@ -1,4 +1,4 @@
-from fastapi import Depends, HTTPException
+from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -15,12 +15,7 @@ def require_segment_access(segment: str):
         if not settings.SUBSCRIPTIONS_ENFORCED:
             return True
         if current_user is None:
-            raise HTTPException(status_code=401, detail="Authentication is required.")
-        if not await has_active_subscription(db, current_user.id, segment):
-            raise HTTPException(
-                status_code=403,
-                detail=f"An active {segment} subscription is required.",
-            )
-        return True
+            return False
+        return await has_active_subscription(db, current_user.id, segment)
 
     return check_access

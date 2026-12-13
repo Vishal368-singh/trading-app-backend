@@ -51,6 +51,12 @@ async def _list_calls(
     db: AsyncSession,
     include_live: bool,
 ):
+    # A client may request status=live for its live-call tab. For users without
+    # access to live calls, return exited calls instead so that the API still
+    # provides the public history.
+    if not include_live:
+        filters["status"] = "exited"
+
     result = await CallService(db).get_calls(
         segment=segment,
         include_live=include_live,
