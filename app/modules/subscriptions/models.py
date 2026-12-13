@@ -37,8 +37,8 @@ class SubscriptionPlan(Base):
 class UserSubscription(Base):
     __tablename__ = "user_subscriptions"
     __table_args__ = (
-        CheckConstraint("status IN ('active', 'cancelled', 'expired')", name="ck_user_subscription_status"),
-        CheckConstraint("source IN ('manual', 'payment_gateway')", name="ck_user_subscription_source"),
+        CheckConstraint("status IN ('pending', 'active', 'cancelled', 'expired')", name="ck_user_subscription_status"),
+        CheckConstraint("source IN ('manual', 'development', 'payment_gateway')", name="ck_user_subscription_source"),
         Index("ix_user_subscriptions_access", "user_id", "status", "starts_at", "expires_at"),
     )
 

@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Depends, Query
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
+
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -6,10 +9,74 @@ from sqlalchemy.orm import selectinload
 from app.core.dependencies import get_current_user
 from app.db.session import get_db
 from app.modules.subscriptions.models import SubscriptionPlan, UserSubscription
-from app.modules.subscriptions.schemas import Segment, SubscriptionPlanResponse, UserSubscriptionResponse
+from app.core.config import settings
+from app.modules.subscriptions.schemas import (
+    Segment, SubscriptionCheckoutRequest, SubscriptionCheckoutResponse,
+    SubscriptionPlanResponse, UserSubscriptionResponse,
+)
 from app.modules.users.models import User
 
 router = APIRouter(prefix="/subscriptions", tags=["Subscriptions"])
+
+
+@router.post("/checkout", response_model=SubscriptionCheckoutResponse, status_code=201)
+async def checkout(
+    body: SubscriptionCheckoutRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Start a subscription checkout. Development mode activates without payment."""
+    mode = settings.SUBSCRIPTION_PAYMENT_MODE.strip().lower()
+    if mode not in {"development_auto", "provider"}:
+        raise HTTPException(503, "Subscription payment mode is not configured.")
+    plan = await db.get(SubscriptionPlan, body.plan_id)
+    if plan is None or not plan.is_active or plan.price is None:
+        raise HTTPException(422, "Choose an active, priced subscription plan.")
+
+    starts_at = datetime.now(timezone.utc)
+    expires_at = starts_at + timedelta(days=plan.duration_days)
+    overlap = await db.execute(
+        select(UserSubscription.id)
+        .join(SubscriptionPlan, UserSubscription.plan_id == SubscriptionPlan.id)
+        .where(
+            UserSubscription.user_id == current_user.id,
+            SubscriptionPlan.segment == plan.segment,
+            UserSubscription.status.in_(("pending", "active")),
+            UserSubscription.starts_at < expires_at,
+            UserSubscription.expires_at > starts_at,
+        )
+        .limit(1)
+    )
+    if overlap.first():
+        raise HTTPException(409, f"You already have a pending or active {plan.segment} subscription.")
+
+    development = mode == "development_auto"
+    subscription = UserSubscription(
+        user_id=current_user.id,
+        plan_id=plan.id,
+        status="active" if development else "pending",
+        source="development" if development else "payment_gateway",
+        payment_reference=f"dev-{uuid4()}" if development else f"pending-{uuid4()}",
+        starts_at=starts_at,
+        expires_at=expires_at,
+    )
+    db.add(subscription)
+    await db.commit()
+    result = await db.execute(
+        select(UserSubscription)
+        .options(selectinload(UserSubscription.plan))
+        .where(UserSubscription.id == subscription.id)
+    )
+    subscription = result.scalar_one()
+    return SubscriptionCheckoutResponse(
+        subscription=subscription,
+        payment_mode=mode,
+        message=(
+            "Development checkout: payment was bypassed and the subscription is active."
+            if development else
+            "Payment is pending. Configure a payment provider and verified webhook to complete checkout."
+        ),
+    )
 
 
 @router.get("/plans", response_model=list[SubscriptionPlanResponse])

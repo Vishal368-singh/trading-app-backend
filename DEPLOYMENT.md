@@ -9,3 +9,21 @@
 The health endpoint is `/health`; API routes use the `API_V1_PREFIX` setting. The RA status endpoint reports whether Angel One credentials are configured without returning credentials or the admin API key.
 
 The instrument master is refreshed once when the RA scheduler starts and every 24 hours after a successful refresh. Failed refreshes retry hourly. The full equity, F&O, and MCX snapshot is applied atomically; missing rows are marked inactive while historical call references remain intact.
+
+## Subscriptions
+
+Subscription access and checkout are controlled by `SUBSCRIPTIONS_ENFORCED` and
+`SUBSCRIPTION_PAYMENT_MODE`. The current development setting,
+`SUBSCRIPTION_PAYMENT_MODE=development_auto`, lets an authenticated customer
+purchase an active plan through `POST /api/v1/subscriptions/checkout` with
+`{"plan_id":"<plan UUID>"}`; the backend records the subscription as a
+development activation and bypasses payment. `GET /api/v1/subscriptions/plans`
+lists available plans and `GET /api/v1/subscriptions/me` returns the customer's
+subscriptions.
+
+Set `SUBSCRIPTION_PAYMENT_MODE=provider` to create a pending subscription instead.
+That mode intentionally does not grant access or claim a payment was made. A
+provider account, hosted checkout creation, and provider-specific signed webhook
+verification still need to be configured before accepting real payments. Never
+use development mode in production. After provider integration, keep
+`SUBSCRIPTIONS_ENFORCED=true` so only confirmed, active subscriptions grant access.

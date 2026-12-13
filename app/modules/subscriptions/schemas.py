@@ -34,11 +34,13 @@ class SubscriptionPlanUpdate(BaseModel):
 
 
 class UserSubscriptionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     user_id: UUID
     plan: SubscriptionPlanResponse
-    status: Literal["active", "cancelled", "expired"]
-    source: Literal["manual", "payment_gateway"]
+    status: Literal["pending", "active", "cancelled", "expired"]
+    source: Literal["manual", "development", "payment_gateway"]
     payment_reference: str | None
     starts_at: datetime
     expires_at: datetime
@@ -53,4 +55,14 @@ class SubscriptionGrantRequest(BaseModel):
 
 
 class SubscriptionStatusUpdate(BaseModel):
-    status: Literal["active", "cancelled", "expired"]
+    status: Literal["pending", "active", "cancelled", "expired"]
+
+
+class SubscriptionCheckoutRequest(BaseModel):
+    plan_id: UUID
+
+
+class SubscriptionCheckoutResponse(BaseModel):
+    subscription: UserSubscriptionResponse
+    payment_mode: Literal["development_auto", "provider"]
+    message: str

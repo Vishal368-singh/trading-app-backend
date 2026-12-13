@@ -23,7 +23,12 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
     MARKET_DATA_PROVIDER: str = "mock"
-    SUBSCRIPTIONS_ENFORCED: bool = False
+    SUBSCRIPTIONS_ENFORCED: bool = True
+    # development_auto activates checkout immediately. Set to provider only
+    # after a payment provider and its verified webhook have been configured.
+    SUBSCRIPTION_PAYMENT_MODE: str = "development_auto"
+    SUBSCRIPTION_PAYMENT_PROVIDER: str = ""
+    SUBSCRIPTION_PAYMENT_WEBHOOK_SECRET: str = ""
     INSTRUMENT_MASTER_TIMEOUT_SECONDS: float = 60.0
     INSTRUMENT_MASTER_URL: str = "https://margincalculator.angelone.in/OpenAPI_File/files/OpenAPIScripMaster.json"
     INSTRUMENT_MASTER_BATCH_SIZE: int = 1000

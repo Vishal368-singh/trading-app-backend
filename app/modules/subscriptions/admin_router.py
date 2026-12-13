@@ -79,7 +79,7 @@ async def grant_subscription(
         .where(
             UserSubscription.user_id == body.user_id,
             SubscriptionPlan.segment == plan.segment,
-            UserSubscription.status == "active",
+            UserSubscription.status.in_(("pending", "active")),
             UserSubscription.starts_at < expires_at,
             UserSubscription.expires_at > starts_at,
         )
