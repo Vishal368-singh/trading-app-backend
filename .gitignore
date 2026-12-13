@@ -12,6 +12,10 @@ __pycache__/
 .env.*
 !.env.example
 
+# Application logs
+logs/
+*.log
+
 # Testing & coverage
 .pytest_cache/
 .mypy_cache/
