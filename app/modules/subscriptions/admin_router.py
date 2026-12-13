@@ -41,6 +41,8 @@ async def update_plan(
         setattr(plan, key, value)
     if plan.is_active and plan.price is None:
         raise HTTPException(422, "Set the plan price before activating it.")
+    if plan.list_price is not None and plan.price is not None and plan.price > plan.list_price:
+        raise HTTPException(422, "The plan price cannot exceed its list price.")
     await db.commit()
     await db.refresh(plan)
     return plan

@@ -15,19 +15,29 @@ class SubscriptionPlanResponse(BaseModel):
 
     id: UUID
     segment: Segment
+    plan_type: str
     billing_period: BillingPeriod
     name: str
     duration_days: int
+    list_price: Decimal | None
     price: Decimal | None
+    discount_percent: int
     currency: str
+    coupon_code: str | None
+    is_best_selling: bool
     description: str | None
     is_active: bool
 
 
 class SubscriptionPlanUpdate(BaseModel):
+    plan_type: str | None = Field(default=None, min_length=1, max_length=30)
     name: str | None = Field(default=None, min_length=1, max_length=100)
     duration_days: int | None = Field(default=None, gt=0, le=3660)
     price: Decimal | None = Field(default=None, ge=0, max_digits=10, decimal_places=2)
+    list_price: Decimal | None = Field(default=None, ge=0, max_digits=10, decimal_places=2)
+    discount_percent: int | None = Field(default=None, ge=0, le=100)
+    coupon_code: str | None = Field(default=None, max_length=50)
+    is_best_selling: bool | None = None
     currency: str | None = Field(default=None, min_length=3, max_length=3)
     description: str | None = Field(default=None, max_length=500)
     is_active: bool | None = None
