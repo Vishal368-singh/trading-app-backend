@@ -1,15 +1,19 @@
+"""Read-only database connectivity check using the project .env settings."""
 import asyncio
-import asyncpg
+
+from sqlalchemy import text
+
+from app.db.session import engine
+
 
 async def main():
-    conn = await asyncpg.connect(
-        host="189.72.179.174",
-        port=5432,
-        database="trading_db",
-        user="trading_user",
-        password="TradingDB@2026Bold"
-    )
-    print("SUCCESS")
-    await conn.close()
+    try:
+        async with engine.connect() as connection:
+            await connection.execute(text("SELECT 1"))
+        print("Database connection OK")
+    finally:
+        await engine.dispose()
 
-asyncio.run(main())
+
+if __name__ == "__main__":
+    asyncio.run(main())

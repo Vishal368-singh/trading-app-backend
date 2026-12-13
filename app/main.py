@@ -4,11 +4,20 @@ import logging
 from time import perf_counter
 
 from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from fastapi.openapi.utils import get_openapi
+from jose import JWTError
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 import app.db.model_registry
+from app.db.session import AsyncSessionLocal
 from app.core.config import settings
 from app.api.v1.router import api_router
 from app.modules.ra.engine.logging_setup import setup_ra_logging
 from app.modules.ra.engine.scheduler import get_engine
+from app.modules.users.models import User
+from app.core.security import decode_token
+from uuid import UUID
 
 @asynccontextmanager
 async def lifespan(app):
@@ -35,8 +44,57 @@ async def log_api_requests(request: Request, call_next):
     started = perf_counter()
     method = request.method
     path = request.url.path  # Exclude query strings, which may contain sensitive values.
+    prefix = settings.API_V1_PREFIX.rstrip("/")
+    public_auth_paths = {
+        f"{prefix}/auth/signup",
+        f"{prefix}/auth/login",
+        f"{prefix}/auth/refresh",
+        f"{prefix}/auth/forgot-password",
+        f"{prefix}/auth/verify-otp",
+        f"{prefix}/auth/reset-password",
+    }
+
     try:
-        response = await call_next(request)
+        if path.startswith(f"{prefix}/") and path not in public_auth_paths and method != "OPTIONS":
+            authorization = request.headers.get("Authorization", "")
+            scheme, separator, token = authorization.partition(" ")
+            if not separator or scheme.lower() != "bearer" or not token.strip():
+                response = JSONResponse(
+                    status_code=401,
+                    content={"detail": "A valid bearer access token is required."},
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+            else:
+                try:
+                    payload = decode_token(token.strip())
+                    if payload.get("type") != "access":
+                        raise ValueError("Not an access token")
+                    user_id = UUID(payload.get("sub", ""))
+                except (JWTError, ValueError, TypeError):
+                    response = JSONResponse(
+                        status_code=401,
+                        content={"detail": "Invalid or expired access token."},
+                        headers={"WWW-Authenticate": "Bearer"},
+                    )
+                else:
+                    async with AsyncSessionLocal() as db:
+                        result = await db.execute(
+                            select(User)
+                            .options(selectinload(User.preferences))
+                            .where(User.id == user_id, User.is_active.is_(True))
+                        )
+                        user = result.scalar_one_or_none()
+                    if user is None:
+                        response = JSONResponse(
+                            status_code=401,
+                            content={"detail": "Invalid or inactive user account."},
+                            headers={"WWW-Authenticate": "Bearer"},
+                        )
+                    else:
+                        request.state.authenticated_user = user
+                        response = await call_next(request)
+        else:
+            response = await call_next(request)
     except Exception:
         duration_ms = (perf_counter() - started) * 1000
         api_log.exception("%s %s failed duration_ms=%.2f", method, path, duration_ms)
@@ -51,6 +109,38 @@ async def log_api_requests(request: Request, call_next):
     else:
         api_log.info(message, method, path, response.status_code, duration_ms)
     return response
+
+
+def custom_openapi():
+    if app.openapi_schema:
+        return app.openapi_schema
+    schema = get_openapi(
+        title=app.title,
+        version=app.version,
+        routes=app.routes,
+    )
+    components = schema.setdefault("components", {})
+    schemes = components.setdefault("securitySchemes", {})
+    schemes.setdefault("BearerAuth", {"type": "http", "scheme": "bearer"})
+    prefix = settings.API_V1_PREFIX.rstrip("/")
+    public_auth_paths = {
+        f"{prefix}/auth/signup",
+        f"{prefix}/auth/login",
+        f"{prefix}/auth/refresh",
+        f"{prefix}/auth/forgot-password",
+        f"{prefix}/auth/verify-otp",
+        f"{prefix}/auth/reset-password",
+    }
+    for path, methods in schema.get("paths", {}).items():
+        if path.startswith(f"{prefix}/") and path not in public_auth_paths:
+            for operation in methods.values():
+                if isinstance(operation, dict):
+                    operation["security"] = [{"BearerAuth": []}]
+    app.openapi_schema = schema
+    return schema
+
+
+app.openapi = custom_openapi
 
 
 @app.get("/health", tags=["Health"])

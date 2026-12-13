@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
+from app.modules.subscriptions.dependencies import require_segment_access
 from app.modules.ra.instruments.call_schemas import CallListResponse
 from app.modules.ra.instruments.call_service import CallService
 from app.modules.ra.instruments.schemas import (
@@ -17,16 +18,6 @@ router = APIRouter(
     prefix="/instruments",
     tags=["Instruments"],
 )
-
-
-# ---------------------------------------------------------------
-# Subscription hook (placeholder)
-# ---------------------------------------------------------------
-# Later: read the logged-in user, check their Equity / F&O / Commodity
-# subscription, and return False when they are not subscribed.
-# While it returns True, everyone can see live calls.
-async def allow_live_calls() -> bool:
-    return True
 
 
 # ---------------------------------------------------------------
@@ -83,7 +74,7 @@ async def get_instrument_summary(db: AsyncSession = Depends(get_db)):
 @router.get("/equity", response_model=CallListResponse)
 async def get_equity_calls(
     filters: dict = Depends(call_filters),
-    include_live: bool = Depends(allow_live_calls),
+    include_live: bool = Depends(require_segment_access("EQUITY")),
     db: AsyncSession = Depends(get_db),
 ):
     return await _list_calls("EQUITY", filters, db, include_live)
@@ -92,7 +83,7 @@ async def get_equity_calls(
 @router.get("/fo", response_model=CallListResponse)
 async def get_fo_calls(
     filters: dict = Depends(call_filters),
-    include_live: bool = Depends(allow_live_calls),
+    include_live: bool = Depends(require_segment_access("FO")),
     db: AsyncSession = Depends(get_db),
 ):
     return await _list_calls("FO", filters, db, include_live)
@@ -101,7 +92,7 @@ async def get_fo_calls(
 @router.get("/commodities", response_model=CallListResponse)
 async def get_commodity_calls(
     filters: dict = Depends(call_filters),
-    include_live: bool = Depends(allow_live_calls),
+    include_live: bool = Depends(require_segment_access("COMMODITY")),
     db: AsyncSession = Depends(get_db),
 ):
     return await _list_calls("COMMODITY", filters, db, include_live)
