@@ -141,7 +141,11 @@ class AngelOneClient:
                 or "exceeding access rate" in response_text
                 or "too many requests" in response_text
             ):
-                last_error = "rate limited"
+                detail = " ".join(resp.text.split())[:240]
+                last_error = (
+                    f"HTTP {resp.status_code} rate limited"
+                    + (f": {detail}" if detail else "")
+                )
 
                 retry_after = resp.headers.get("Retry-After")
 
@@ -163,6 +167,31 @@ class AngelOneClient:
                 else:
                     await asyncio.sleep(delay)
 
+                continue
+
+            # Angel One can return transient gateway errors while its market
+            # data service is under load. Retry these with the same backoff
+            # used for rate limits instead of failing the whole signal scan.
+            if resp.status_code in (408, 500, 502, 503, 504):
+                detail = " ".join(resp.text.split())[:240]
+                last_error = f"HTTP {resp.status_code}"
+                if detail:
+                    last_error += f": {detail}"
+                delay = retry_delays[attempt]
+                log.warning(
+                    "Angel One transient response: path=%s attempt=%d/%d "
+                    "status=%d retry_in=%.1fs body=%s",
+                    path,
+                    attempt + 1,
+                    max_attempts,
+                    resp.status_code,
+                    delay,
+                    detail,
+                )
+                if gate:
+                    await gate.cooldown(delay)
+                else:
+                    await asyncio.sleep(delay)
                 continue
 
             # ---------------- AUTH ERROR ----------------
