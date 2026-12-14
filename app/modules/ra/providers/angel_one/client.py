@@ -1,6 +1,7 @@
 
 import httpx
 
+from app.core.tls import system_ssl_context
 from app.modules.ra.engine.config import get_angel_settings
 
 
@@ -18,6 +19,7 @@ class AngelOneClient:
         self.client = httpx.AsyncClient(
             base_url=self.settings.base_url,
             timeout=self.settings.timeout_seconds,
+            verify=system_ssl_context(),
         )
 
     def _get_headers(self, authorization: str | None = None) -> dict:

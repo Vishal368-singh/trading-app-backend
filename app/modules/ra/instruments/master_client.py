@@ -2,6 +2,7 @@
 import httpx
 
 from app.core.config import settings
+from app.core.tls import system_ssl_context
 
 
 class InstrumentMasterError(Exception):
@@ -11,7 +12,10 @@ class InstrumentMasterError(Exception):
 class AngelOneInstrumentMasterClient:
     async def download(self) -> list[dict]:
         try:
-            async with httpx.AsyncClient(timeout=settings.INSTRUMENT_MASTER_TIMEOUT_SECONDS) as client:
+            async with httpx.AsyncClient(
+                timeout=settings.INSTRUMENT_MASTER_TIMEOUT_SECONDS,
+                verify=system_ssl_context(),
+            ) as client:
                 response = await client.get(settings.INSTRUMENT_MASTER_URL)
                 response.raise_for_status()
 

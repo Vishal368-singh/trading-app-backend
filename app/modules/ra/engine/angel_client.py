@@ -8,6 +8,7 @@ from datetime import datetime
 import httpx
 import pyotp
 
+from app.core.tls import system_ssl_context
 from app.modules.ra.engine.config import AngelSettings, get_angel_settings
 
 log = logging.getLogger(__name__)
@@ -136,6 +137,7 @@ class AngelOneClient:
                     base_url=self.settings.base_url,
                     timeout=self.settings.timeout_seconds,
                     transport=self._transport,
+                    verify=system_ssl_context(),
                 ) as http:
 
                     resp = await http.post(
