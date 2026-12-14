@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.ra.engine.angel_client import AngelOneError
-from app.modules.ra.engine.scheduler import get_engine
+#from app.modules.ra.engine.scheduler import get_engine
 from app.modules.ra.instruments.models import Instrument
 from app.modules.scanner.models import Scanner, ScannerRun
 
@@ -23,6 +23,8 @@ class ScannerService:
         return row
 
     async def run(self, scanner: Scanner, limit: int = 200) -> ScannerRun:
+        from app.modules.ra.engine.scheduler import get_engine
+
         market_client = get_engine().client
         if not market_client.settings.configured:
             raise HTTPException(503, "Live market data is unavailable: Angel One credentials are not configured")
