@@ -34,21 +34,33 @@ class Candle:
     volume: float
 
 
+
 class _Throttle:
-    """Keeps a minimum gap between calls (Angel One: quote 1/s, candles 3/s)."""
+    """Serializes request starts and supports shared cooldowns."""
 
     def __init__(self, min_interval: float):
-        self.min_interval = min_interval
+        self.min_interval = max(0.0, min_interval)
         self._lock = asyncio.Lock()
-        self._last = 0.0
+        self._next_allowed = 0.0
 
     async def wait(self):
         async with self._lock:
-            delay = self._last + self.min_interval - time.monotonic()
+            now = time.monotonic()
+            delay = self._next_allowed - now
+
             if delay > 0:
                 await asyncio.sleep(delay)
-            self._last = time.monotonic()
 
+            # Reserve the next request slot.
+            self._next_allowed = time.monotonic() + self.min_interval
+
+    async def cooldown(self, seconds: float):
+        """Block all requests using this throttle temporarily."""
+        async with self._lock:
+            self._next_allowed = max(
+                self._next_allowed,
+                time.monotonic() + max(0.0, seconds),
+            )
 
 class AngelOneClient:
 
@@ -103,11 +115,19 @@ class AngelOneClient:
             log.info("Angel One login OK")
 
     # ---------------- transport ----------------
+        
     async def _post(self, path: str, payload: dict, *, gate=None, auth: bool = True):
         last_error = "unknown error"
-        for attempt in range(4):
+
+        max_attempts = 4
+        retry_delays = [2, 4, 8, 16]
+
+        for attempt in range(max_attempts):
+
             if auth:
                 await self.login()
+
+            # Every attempt must pass through the throttle.
             if gate:
                 await gate.wait()
 
@@ -117,38 +137,100 @@ class AngelOneClient:
                     timeout=self.settings.timeout_seconds,
                     transport=self._transport,
                 ) as http:
-                    resp = await http.post(path, json=payload, headers=self._headers(auth))
+
+                    resp = await http.post(
+                        path,
+                        json=payload,
+                        headers=self._headers(auth),
+                    )
+
             except httpx.HTTPError as exc:
-                raise AngelOneError("Unable to connect to Angel One market data service.") from exc
+                raise AngelOneError(
+                    "Unable to connect to Angel One market data service."
+                ) from exc
 
-            text = resp.text
-            if "exceeding access rate" in text.lower() or resp.status_code == 429:
+            response_text = resp.text.lower()
+
+            # ---------------- RATE LIMIT ----------------
+            if (
+                resp.status_code == 429
+                or "exceeding access rate" in response_text
+                or "too many requests" in response_text
+            ):
                 last_error = "rate limited"
-                await asyncio.sleep(1.5 * (attempt + 1))
+
+                retry_after = resp.headers.get("Retry-After")
+
+                try:
+                    delay = float(retry_after) if retry_after else retry_delays[attempt]
+                except (ValueError, TypeError):
+                    delay = retry_delays[attempt]
+
+                log.warning(
+                    "Angel One rate limited: path=%s attempt=%d/%d cooldown=%.1fs",
+                    path,
+                    attempt + 1,
+                    max_attempts,
+                    delay,
+                )
+
+                if gate:
+                    await gate.cooldown(delay)
+                else:
+                    await asyncio.sleep(delay)
+
                 continue
 
+            # ---------------- AUTH ERROR ----------------
             if auth and resp.status_code in (401, 403):
-                self._jwt = None            # session expired, log in again
+                self._jwt = None
                 last_error = f"HTTP {resp.status_code}"
-                continue
 
+                if attempt < max_attempts - 1:
+                    await asyncio.sleep(1)
+                    continue
+
+                break
+
+            # ---------------- RESPONSE ----------------
             try:
                 body = resp.json()
             except ValueError:
-                raise AngelOneError(f"Non-JSON response (HTTP {resp.status_code})")
+                raise AngelOneError(
+                    f"Non-JSON response (HTTP {resp.status_code})"
+                )
 
             if body.get("status") is False or body.get("success") is False:
-                code = str(body.get("errorcode") or body.get("errorCode") or "")
+
+                code = str(
+                    body.get("errorcode")
+                    or body.get("errorCode")
+                    or ""
+                )
+
                 message = str(body.get("message") or "")
-                if auth and (code in AUTH_ERROR_CODES or "token" in message.lower()):
+
+                if auth and (
+                    code in AUTH_ERROR_CODES
+                    or "token" in message.lower()
+                ):
                     self._jwt = None
                     last_error = f"{code} {message}"
-                    continue
+
+                    if attempt < max_attempts - 1:
+                        await asyncio.sleep(1)
+                        continue
+
+                    break
+
                 raise AngelOneError(f"{code} {message}".strip())
 
             return body.get("data")
 
-        raise AngelOneError(f"Angel One request failed after retries: {last_error}")
+        raise AngelOneError(
+            f"Angel One request failed after retries: {last_error}"
+        )
+
 
     # ---------------- market data ----------------
     async def ltp(
