@@ -6,3 +6,6 @@ from app.modules.ra.instruments.models import Instrument
 from app.modules.ra.instruments.call_models import CallLeg, Call
 
 from app.modules.subscriptions.models import SubscriptionPlan, UserSubscription
+
+from app.modules.scanner.models import Scanner, ScannerRun
+from app.modules.algo.models import Algo, AlgoRun

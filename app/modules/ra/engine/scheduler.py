@@ -13,6 +13,11 @@ from app.modules.ra.engine.config import (
 from app.modules.ra.engine.generator import SignalGenerator
 from app.modules.ra.engine.tracker import PriceTracker
 from app.modules.ra.instruments.service import InstrumentMasterService
+from app.modules.algo.models import Algo
+from app.modules.algo.service import AlgoService
+from app.modules.scanner.models import Scanner
+from app.modules.scanner.service import ScannerService
+from sqlalchemy import select
 
 log = logging.getLogger(__name__)
 
@@ -36,7 +41,7 @@ class RAEngine:
         self.tracker = PriceTracker(self.client)
         self._tasks: list[asyncio.Task] = []
         self._backfill_task: asyncio.Task | None = None
-        self.last: dict = {"signals": None, "prices": None, "instruments": None}
+        self.last: dict = {"signals": None, "prices": None, "instruments": None, "scanner_algo": None}
 
     async def run_signals(self, segment: str | None = None, force: bool = False) -> dict:
         async with db_session() as db:
@@ -119,17 +124,83 @@ class RAEngine:
                         log.exception("Signal run failed for %s", segment)
             await asyncio.sleep(cfg.signal_interval_seconds)
 
+    async def _scanner_algo_loop(self):
+        cfg = get_engine_settings()
+        interval = max(cfg.scanner_refresh_interval_seconds, 1)
+        while True:
+            started_at = datetime.now(IST)
+            scanner_runs = {}
+            errors = []
+            scanned = generated = 0
+            try:
+                async with db_session() as db:
+                    scanner_ids = (await db.scalars(
+                        select(Scanner.id).where(Scanner.is_active.is_(True)).order_by(Scanner.created_at)
+                    )).all()
+            except Exception as exc:
+                scanner_ids = []
+                errors.append(f"scanner list: {exc}")
+                log.exception("Scheduled scanner list failed")
+            for scanner_id in scanner_ids:
+                try:
+                    async with db_session() as db:
+                        scanner = await db.scalar(
+                            select(Scanner).where(Scanner.id == scanner_id, Scanner.is_active.is_(True))
+                        )
+                        if scanner is None:
+                            continue
+                        scanner_run = await ScannerService(db).run(scanner, cfg.scanner_max_candidates)
+                    scanner_runs[scanner_id] = scanner_run
+                    scanned += 1
+                except Exception as exc:
+                    errors.append(f"scanner {scanner_id}: {exc}")
+                    log.exception("Scheduled scanner refresh failed for %s", scanner_id)
+
+            try:
+                async with db_session() as db:
+                    algo_ids = (await db.scalars(
+                        select(Algo.id).where(Algo.is_active.is_(True)).order_by(Algo.created_at)
+                    )).all()
+            except Exception as exc:
+                algo_ids = []
+                errors.append(f"algo list: {exc}")
+                log.exception("Scheduled algo list failed")
+            for algo_id in algo_ids:
+                try:
+                    async with db_session() as db:
+                        algo = await db.scalar(select(Algo).where(Algo.id == algo_id, Algo.is_active.is_(True)))
+                        if algo is None:
+                            continue
+                        scanner_run = scanner_runs.get(algo.scanner_id)
+                        if scanner_run is None:
+                            continue
+                        await AlgoService(db).run_from_scan(algo, scanner_run)
+                    generated += 1
+                except Exception as exc:
+                    errors.append(f"algo {algo_id}: {exc}")
+                    log.exception("Scheduled algo run failed for %s", algo_id)
+
+            self.last["scanner_algo"] = {
+                "at": started_at.isoformat(), "scanners_refreshed": scanned,
+                "algos_run": generated, "errors": errors,
+                "interval_seconds": interval,
+            }
+            await asyncio.sleep(interval)
+
     async def start(self):
         if self._tasks:
             return
-        if not get_engine_settings().enabled:
-            log.info("RA engine is disabled; background loops not started")
-            return
-        self._tasks = [
-            asyncio.create_task(self._price_loop(), name="ra-price-loop"),
-            asyncio.create_task(self._signal_loop(), name="ra-signal-loop"),
-            asyncio.create_task(self._instrument_sync_loop(), name="ra-instrument-sync-loop"),
-        ]
+        cfg = get_engine_settings()
+        if cfg.enabled:
+            self._tasks = [
+                asyncio.create_task(self._price_loop(), name="ra-price-loop"),
+                asyncio.create_task(self._signal_loop(), name="ra-signal-loop"),
+                asyncio.create_task(self._instrument_sync_loop(), name="ra-instrument-sync-loop"),
+            ]
+        else:
+            log.info("RA research engine is disabled")
+        if cfg.scanner_auto_refresh_enabled:
+            self._tasks.append(asyncio.create_task(self._scanner_algo_loop(), name="ra-scanner-algo-loop"))
         log.info("RA engine started")
 
     async def stop(self):

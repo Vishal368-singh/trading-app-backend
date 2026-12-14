@@ -46,6 +46,9 @@ class EngineSettings(BaseSettings):
     price_interval_seconds: int = 20        # live price refresh while market is open
     idle_interval_seconds: int = 600        # refresh while all markets are closed
     signal_interval_seconds: int = 900      # how often signals are scanned
+    scanner_auto_refresh_enabled: bool = True
+    scanner_refresh_interval_seconds: int = 60  # refresh user scanners and algos
+    scanner_max_candidates: int = 200        # candidates per saved scanner per refresh
     instrument_sync_interval_seconds: int = 86400  # refresh the full instrument master daily
     instrument_sync_retry_seconds: int = 3600       # retry a failed master refresh hourly
     max_live_per_segment: int = 8

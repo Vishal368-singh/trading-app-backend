@@ -7,6 +7,8 @@ from app.modules.ra.engine.router import router as engine_router
 from app.modules.ra.engine.admin_router import router as admin_router 
 from app.modules.subscriptions.router import router as subscriptions_router
 from app.modules.subscriptions.admin_router import router as subscription_admin_router
+from app.modules.scanner.router import router as scanner_router
+from app.modules.algo.router import router as algo_router
 
 api_router = APIRouter()
 
@@ -18,6 +20,8 @@ api_router.include_router(engine_router)
 api_router.include_router(admin_router)
 api_router.include_router(subscriptions_router)
 api_router.include_router(subscription_admin_router)
+api_router.include_router(scanner_router)
+api_router.include_router(algo_router)
 # api_router.include_router(auth_router, prefix="/auth", tags=["Auth"])
 # api_router.include_router(user_router, prefix="/users", tags=["Users"])
 # api_router.include_router(research_router, prefix="/research", tags=["Research"])

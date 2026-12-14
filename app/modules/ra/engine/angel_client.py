@@ -111,12 +111,15 @@ class AngelOneClient:
             if gate:
                 await gate.wait()
 
-            async with httpx.AsyncClient(
-                base_url=self.settings.base_url,
-                timeout=self.settings.timeout_seconds,
-                transport=self._transport,
-            ) as http:
-                resp = await http.post(path, json=payload, headers=self._headers(auth))
+            try:
+                async with httpx.AsyncClient(
+                    base_url=self.settings.base_url,
+                    timeout=self.settings.timeout_seconds,
+                    transport=self._transport,
+                ) as http:
+                    resp = await http.post(path, json=payload, headers=self._headers(auth))
+            except httpx.HTTPError as exc:
+                raise AngelOneError("Unable to connect to Angel One market data service.") from exc
 
             text = resp.text
             if "exceeding access rate" in text.lower() or resp.status_code == 429:
@@ -175,6 +178,43 @@ class AngelOneClient:
                     continue
                 result[(row["exchange"], str(row["symbolToken"]))] = float(price)
 
+        return result
+
+    async def quote_snapshot(
+        self, exchange_tokens: dict[str, list[str]]
+    ) -> dict[tuple[str, str], dict]:
+        """Return Angel One FULL quote fields, in batches of 50 tokens."""
+        flat = [
+            (exchange, str(token))
+            for exchange, tokens in exchange_tokens.items()
+            for token in dict.fromkeys(tokens)
+        ]
+        result: dict[tuple[str, str], dict] = {}
+        for offset in range(0, len(flat), MAX_TOKENS_PER_QUOTE):
+            grouped: dict[str, list[str]] = {}
+            for exchange, token in flat[offset : offset + MAX_TOKENS_PER_QUOTE]:
+                grouped.setdefault(exchange, []).append(token)
+            data = await self._post(
+                QUOTE_PATH,
+                {"mode": "FULL", "exchangeTokens": grouped},
+                gate=self._quote_gate,
+            )
+            for row in (data or {}).get("fetched", []):
+                token = str(row.get("symbolToken", ""))
+                exchange = row.get("exchange")
+                if not exchange or not token:
+                    continue
+                result[(exchange, token)] = {
+                    "ltp": row.get("ltp"),
+                    "open": row.get("open"),
+                    "high": row.get("high"),
+                    "low": row.get("low"),
+                    "close": row.get("close"),
+                    "net_change": row.get("netChange"),
+                    "percent_change": row.get("percentChange"),
+                    "volume": row.get("tradeVolume"),
+                    "provider_quote_time": row.get("exchFeedTime"),
+                }
         return result
 
     async def candles(
