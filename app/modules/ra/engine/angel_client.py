@@ -1,7 +1,6 @@
 """Async Angel One SmartAPI client: TOTP login, LTP quotes, candles."""
 import asyncio
 import logging
-import time
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -10,6 +9,7 @@ import pyotp
 
 from app.core.tls import system_ssl_context
 from app.modules.ra.engine.config import AngelSettings, get_angel_settings
+from app.modules.ra.engine.rate_limiter import angel_one_gates
 
 log = logging.getLogger(__name__)
 
@@ -36,33 +36,6 @@ class Candle:
 
 
 
-class _Throttle:
-    """Serializes request starts and supports shared cooldowns."""
-
-    def __init__(self, min_interval: float):
-        self.min_interval = max(0.0, min_interval)
-        self._lock = asyncio.Lock()
-        self._next_allowed = 0.0
-
-    async def wait(self):
-        async with self._lock:
-            now = time.monotonic()
-            delay = self._next_allowed - now
-
-            if delay > 0:
-                await asyncio.sleep(delay)
-
-            # Reserve the next request slot.
-            self._next_allowed = time.monotonic() + self.min_interval
-
-    async def cooldown(self, seconds: float):
-        """Block all requests using this throttle temporarily."""
-        async with self._lock:
-            self._next_allowed = max(
-                self._next_allowed,
-                time.monotonic() + max(0.0, seconds),
-            )
-
 class AngelOneClient:
 
     def __init__(
@@ -74,8 +47,15 @@ class AngelOneClient:
         self._transport = transport
         self._jwt: str | None = None
         self._login_lock = asyncio.Lock()
-        self._quote_gate = _Throttle(self.settings.quote_min_interval_seconds)
-        self._candle_gate = _Throttle(self.settings.candle_min_interval_seconds)
+        (
+            self._login_gate,
+            self._quote_gate,
+            self._candle_gate,
+        ) = angel_one_gates(
+            self.settings.client_code,
+            self.settings.quote_min_interval_seconds,
+            self.settings.candle_min_interval_seconds,
+        )
 
     # ---------------- auth ----------------
     def _headers(self, auth: bool) -> dict:
@@ -108,7 +88,9 @@ class AngelOneClient:
                 "password": self.settings.pin,
                 "totp": pyotp.TOTP(self.settings.totp_secret).now(),
             }
-            data = await self._post(LOGIN_PATH, payload, auth=False)
+            data = await self._post(
+                LOGIN_PATH, payload, gate=self._login_gate, auth=False
+            )
             token = (data or {}).get("jwtToken")
             if not token:
                 raise AngelOneError("Login succeeded but no jwtToken returned.")

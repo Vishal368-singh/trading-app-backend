@@ -27,7 +27,7 @@ class AngelSettings(BaseSettings):
     mac_address: str = "00:00:00:00:00:00"
     timeout_seconds: float = 30.0
     quote_min_interval_seconds: float = 1.1
-    candle_min_interval_seconds: float = 0.4
+    candle_min_interval_seconds: float = 1.5
 
     @property
     def configured(self) -> bool:

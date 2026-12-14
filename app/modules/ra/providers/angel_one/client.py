@@ -3,6 +3,7 @@ import httpx
 
 from app.core.tls import system_ssl_context
 from app.modules.ra.engine.config import get_angel_settings
+from app.modules.ra.engine.rate_limiter import angel_one_gates
 
 
 class AngelOneAPIError(Exception):
@@ -16,6 +17,11 @@ class AngelOneClient:
 
     def __init__(self):
         self.settings = get_angel_settings()
+        self._login_gate, _, _ = angel_one_gates(
+            self.settings.client_code,
+            self.settings.quote_min_interval_seconds,
+            self.settings.candle_min_interval_seconds,
+        )
         self.client = httpx.AsyncClient(
             base_url=self.settings.base_url,
             timeout=self.settings.timeout_seconds,
@@ -70,6 +76,7 @@ class AngelOneClient:
         }
 
         try:
+            await self._login_gate.wait()
             response = await self.client.post(
                 self.LOGIN_ENDPOINT,
                 json=payload,

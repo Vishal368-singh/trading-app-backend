@@ -13,9 +13,9 @@ from app.modules.ra.engine.config import (
 from app.modules.ra.engine.generator import SignalGenerator
 from app.modules.ra.engine.tracker import PriceTracker
 from app.modules.ra.instruments.service import InstrumentMasterService
-from app.modules.algo.models import Algo
+from app.modules.algo.models import Algo, AlgoRun
 from app.modules.algo.service import AlgoService
-from app.modules.scanner.models import Scanner
+from app.modules.scanner.models import Scanner, ScannerRun
 from app.modules.scanner.service import ScannerService
 from sqlalchemy import select
 
@@ -129,9 +129,10 @@ class RAEngine:
         interval = max(cfg.scanner_refresh_interval_seconds, 1)
         while True:
             started_at = datetime.now(IST)
-            scanner_runs = {}
+            # scanner_id -> (successful snapshot, stale fallback, last refresh error)
+            scanner_runs: dict = {}
             errors = []
-            scanned = generated = 0
+            scanned = attempted_scans = generated = stale_algos = failed_algos = 0
             try:
                 async with db_session() as db:
                     scanner_ids = (await db.scalars(
@@ -142,6 +143,7 @@ class RAEngine:
                 errors.append(f"scanner list: {exc}")
                 log.exception("Scheduled scanner list failed")
             for scanner_id in scanner_ids:
+                attempted_scans += 1
                 try:
                     async with db_session() as db:
                         scanner = await db.scalar(
@@ -150,11 +152,16 @@ class RAEngine:
                         if scanner is None:
                             continue
                         scanner_run = await ScannerService(db).run(scanner, cfg.scanner_max_candidates)
-                    scanner_runs[scanner_id] = scanner_run
+                    scanner_runs[scanner_id] = (scanner_run, False, None)
                     scanned += 1
                 except Exception as exc:
                     errors.append(f"scanner {scanner_id}: {exc}")
                     log.exception("Scheduled scanner refresh failed for %s", scanner_id)
+                    failed_run = await self._record_scanner_failure(scanner_id, exc)
+                    if failed_run is None:
+                        errors.append(f"scanner {scanner_id}: failed run could not be persisted")
+                    fallback = await self._latest_scanner_snapshot(scanner_id)
+                    scanner_runs[scanner_id] = (fallback, True, str(exc))
 
             try:
                 async with db_session() as db:
@@ -171,21 +178,116 @@ class RAEngine:
                         algo = await db.scalar(select(Algo).where(Algo.id == algo_id, Algo.is_active.is_(True)))
                         if algo is None:
                             continue
-                        scanner_run = scanner_runs.get(algo.scanner_id)
+                        source = scanner_runs.get(algo.scanner_id)
+                        if source is None:
+                            # An active algo is an explicit request to use its scanner,
+                            # even if that scanner is paused for standalone refreshes.
+                            scanner = await db.scalar(
+                                select(Scanner).where(Scanner.id == algo.scanner_id)
+                            )
+                            if scanner is None:
+                                raise RuntimeError("linked scanner no longer exists")
+                            try:
+                                attempted_scans += 1
+                                scanner_run = await ScannerService(db).run(
+                                    scanner, cfg.scanner_max_candidates
+                                )
+                                scanned += 1
+                                source = (scanner_run, False, None)
+                                scanner_runs[algo.scanner_id] = source
+                            except Exception as exc:
+                                errors.append(f"scanner {algo.scanner_id} for algo {algo_id}: {exc}")
+                                log.exception(
+                                    "On-demand scanner refresh failed for active algo %s", algo_id
+                                )
+                                await db.rollback()
+                                failed_run = await self._record_scanner_failure(
+                                    algo.scanner_id, exc
+                                )
+                                if failed_run is None:
+                                    errors.append(
+                                        f"scanner {algo.scanner_id}: failed run could not be persisted"
+                                    )
+                                scanner_runs[algo.scanner_id] = (
+                                    await self._latest_scanner_snapshot(algo.scanner_id),
+                                    True,
+                                    str(exc),
+                                )
+                                source = scanner_runs[algo.scanner_id]
+                                # Rollback expires ORM instances; reload the active algo
+                                # before recording a failed or stale run below.
+                                algo = await db.scalar(
+                                    select(Algo).where(
+                                        Algo.id == algo_id,
+                                        Algo.is_active.is_(True),
+                                    )
+                                )
+                                if algo is None:
+                                    continue
+
+                        scanner_run, stale, refresh_error = source
+                        service = AlgoService(db)
                         if scanner_run is None:
-                            continue
-                        await AlgoService(db).run_from_scan(algo, scanner_run)
-                    generated += 1
+                            await service.record_failure(algo)
+                            failed_algos += 1
+                            errors.append(
+                                f"algo {algo_id}: no successful scanner snapshot is available"
+                                + (f"; refresh failed: {refresh_error}" if refresh_error else "")
+                            )
+                        else:
+                            await service.run_from_scan(algo, scanner_run, stale=stale)
+                            generated += 1
+                            stale_algos += int(stale)
                 except Exception as exc:
+                    failed_algos += 1
                     errors.append(f"algo {algo_id}: {exc}")
                     log.exception("Scheduled algo run failed for %s", algo_id)
 
             self.last["scanner_algo"] = {
                 "at": started_at.isoformat(), "scanners_refreshed": scanned,
-                "algos_run": generated, "errors": errors,
+                "scanner_attempts": attempted_scans,
+                "algos_run": generated, "algos_failed": failed_algos,
+                "algos_using_stale_snapshot": stale_algos,
+                "errors": errors,
                 "interval_seconds": interval,
             }
             await asyncio.sleep(interval)
+
+    async def _latest_scanner_snapshot(self, scanner_id):
+        """Return the latest successful snapshot, if one exists."""
+        async with db_session() as db:
+            return await db.scalar(
+                select(ScannerRun)
+                .where(
+                    ScannerRun.scanner_id == scanner_id,
+                    ScannerRun.status.in_(("completed", "partial")),
+                )
+                .order_by(ScannerRun.created_at.desc())
+                .limit(1)
+            )
+
+    async def _record_scanner_failure(self, scanner_id, exc):
+        """Keep provider/scan failures visible in the scanner run history."""
+        try:
+            async with db_session() as db:
+                run = ScannerRun(
+                    scanner_id=scanner_id,
+                    status="failed",
+                    matched_count=0,
+                    results=[],
+                    quote_summary={
+                        "provider": "angel_one",
+                        "error": str(exc),
+                        "failed_at": datetime.now(IST).isoformat(),
+                    },
+                )
+                db.add(run)
+                await db.commit()
+                await db.refresh(run)
+                return run
+        except Exception:
+            log.exception("Could not persist failed scanner run for %s", scanner_id)
+            return None
 
     async def start(self):
         if self._tasks:

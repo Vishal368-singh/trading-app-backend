@@ -32,20 +32,41 @@ class AlgoService:
         scan = await ScannerService(self.db).run(scanner, limit)
         return await self.run_from_scan(algo, scan)
 
-    async def run_from_scan(self, algo: Algo, scan) -> AlgoRun:
+    async def run_from_scan(self, algo: Algo, scan, *, stale: bool = False) -> AlgoRun:
         """Create signal intents from an already-fetched scanner snapshot."""
         if scan.scanner_id != algo.scanner_id:
             raise HTTPException(409, "Scanner run does not belong to this algo")
         config = algo.config or {}
+        snapshot_created_at = scan.created_at.isoformat() if scan.created_at else None
         signals = [{
             **item,
             "scanner_run_id": str(scan.id),
+            "source_snapshot_created_at": snapshot_created_at,
+            "source_data_stale": stale,
             "direction": config.get("direction", "BUY"),
             "quantity": config.get("quantity", 1),
             "execution_mode": "signal_only",
             "order_status": "not_submitted",
         } for item in scan.results]
-        run = AlgoRun(algo_id=algo.id, status="completed", signal_count=len(signals), signals=signals)
+        run = AlgoRun(
+            algo_id=algo.id,
+            status="stale" if stale else "completed",
+            signal_count=len(signals),
+            signals=signals,
+        )
+        self.db.add(run)
+        await self.db.commit()
+        await self.db.refresh(run)
+        return run
+
+    async def record_failure(self, algo: Algo) -> AlgoRun:
+        """Persist an empty failed run when no usable scanner snapshot exists."""
+        run = AlgoRun(
+            algo_id=algo.id,
+            status="failed",
+            signal_count=0,
+            signals=[],
+        )
         self.db.add(run)
         await self.db.commit()
         await self.db.refresh(run)
