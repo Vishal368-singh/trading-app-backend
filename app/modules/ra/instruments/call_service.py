@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
@@ -188,6 +188,7 @@ class CallService:
         include_live: bool = True,
         approval_status: str | None = "approved",   # public calls default to approved only
         source: str | None = None,
+        rationale_any: list[str] | None = None,
         include_admin_fields: bool = False,
     ) -> dict:
 
@@ -198,6 +199,8 @@ class CallService:
             filters.append(Call.approval_status == approval_status)
         if source:
             filters.append(Call.source == source)
+        if rationale_any:
+            filters.append(or_(*(Call.rationale.contains(value) for value in rationale_any)))
         if status:
             filters.append(Call.status == status)
 

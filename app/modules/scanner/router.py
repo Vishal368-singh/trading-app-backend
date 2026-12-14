@@ -1,4 +1,5 @@
 from uuid import UUID
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
@@ -10,6 +11,9 @@ from app.modules.users.models import User
 from app.modules.scanner.models import Scanner, ScannerRun
 from app.modules.scanner.schemas import ScannerCreate, ScannerListResponse, ScannerResponse, ScannerRunResponse, ScannerUpdate
 from app.modules.scanner.service import ScannerService
+from app.modules.algo.models import Algo
+from app.modules.ra.instruments.call_schemas import CallListResponse
+from app.modules.ra.instruments.call_service import CallService
 
 router = APIRouter(prefix="/scanners", tags=["Scanner"])
 
@@ -73,3 +77,29 @@ async def list_scanner_runs(scanner_id: UUID, limit: int = Query(20, ge=1, le=10
     await ScannerService(db).get(scanner_id, user.id)
     rows = (await db.scalars(select(ScannerRun).where(ScannerRun.scanner_id == scanner_id).order_by(ScannerRun.created_at.desc()).limit(limit))).all()
     return rows
+
+
+@router.get("/{scanner_id}/calls", response_model=CallListResponse)
+async def list_scanner_calls(
+    scanner_id: UUID,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=500),
+    call_status: Literal["live", "exited"] | None = Query(None, alias="status"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await ScannerService(db).get(scanner_id, user.id)
+    algo_ids = (await db.scalars(
+        select(Algo.id).where(
+            Algo.scanner_id == scanner_id,
+            Algo.owner_id == user.id,
+        )
+    )).all()
+    result = await CallService(db).get_calls(
+        page=page,
+        page_size=page_size,
+        status=call_status,
+        source="algo",
+        rationale_any=[f"[algo:{algo_id}]" for algo_id in algo_ids],
+    ) if algo_ids else {"total": 0, "page": page, "page_size": page_size, "data": []}
+    return {"success": True, **result}

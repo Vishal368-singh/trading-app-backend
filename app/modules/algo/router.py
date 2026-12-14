@@ -1,4 +1,5 @@
 from uuid import UUID
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
@@ -9,6 +10,8 @@ from app.db.session import get_db
 from app.modules.algo.models import Algo, AlgoRun
 from app.modules.algo.schemas import AlgoCreate, AlgoListResponse, AlgoResponse, AlgoRunResponse, AlgoUpdate
 from app.modules.algo.service import AlgoService
+from app.modules.ra.instruments.call_schemas import CallListResponse
+from app.modules.ra.instruments.call_service import CallService
 from app.modules.users.models import User
 
 router = APIRouter(prefix="/algos", tags=["Algo"])
@@ -95,3 +98,23 @@ async def list_algo_runs(algo_id: UUID, limit: int = Query(20, ge=1, le=100), us
     await AlgoService(db).get(algo_id, user.id)
     rows = (await db.scalars(select(AlgoRun).where(AlgoRun.algo_id == algo_id).order_by(AlgoRun.created_at.desc()).limit(limit))).all()
     return rows
+
+
+@router.get("/{algo_id}/calls", response_model=CallListResponse)
+async def list_algo_calls(
+    algo_id: UUID,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=500),
+    call_status: Literal["live", "exited"] | None = Query(None, alias="status"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await AlgoService(db).get(algo_id, user.id)
+    result = await CallService(db).get_calls(
+        page=page,
+        page_size=page_size,
+        status=call_status,
+        source="algo",
+        rationale_any=[f"[algo:{algo_id}]"],
+    )
+    return {"success": True, **result}

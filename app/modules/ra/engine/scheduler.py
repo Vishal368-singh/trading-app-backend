@@ -129,6 +129,17 @@ class RAEngine:
         interval = max(cfg.scanner_refresh_interval_seconds, 1)
         while True:
             started_at = datetime.now(IST)
+            open_segments = {
+                segment for segment in SESSIONS if market_open(segment, started_at)
+            }
+            if not open_segments:
+                self.last["scanner_algo"] = {
+                    "at": started_at.isoformat(), "skipped": "all markets closed",
+                    "interval_seconds": max(interval, 600),
+                }
+                log.info("scanner/algo cycle skipped: all markets closed")
+                await asyncio.sleep(max(interval, 600))
+                continue
             # scanner_id -> (successful snapshot, stale fallback, last refresh error)
             scanner_runs: dict = {}
             errors = []
@@ -143,7 +154,6 @@ class RAEngine:
                 errors.append(f"scanner list: {exc}")
                 log.exception("Scheduled scanner list failed")
             for scanner_id in scanner_ids:
-                attempted_scans += 1
                 try:
                     async with db_session() as db:
                         scanner = await db.scalar(
@@ -151,7 +161,13 @@ class RAEngine:
                         )
                         if scanner is None:
                             continue
-                        scanner_run = await ScannerService(db).run(scanner, cfg.scanner_max_candidates)
+                        criteria_segment = (scanner.criteria or {}).get("segment")
+                        if criteria_segment and criteria_segment not in open_segments:
+                            continue
+                        attempted_scans += 1
+                        scanner_run = await ScannerService(db).run(
+                            scanner, cfg.scanner_max_candidates, active_segments=open_segments
+                        )
                     scanner_runs[scanner_id] = (scanner_run, False, None)
                     scanned += 1
                 except Exception as exc:
@@ -187,10 +203,14 @@ class RAEngine:
                             )
                             if scanner is None:
                                 raise RuntimeError("linked scanner no longer exists")
+                            criteria_segment = (scanner.criteria or {}).get("segment")
+                            if criteria_segment and criteria_segment not in open_segments:
+                                continue
                             try:
                                 attempted_scans += 1
                                 scanner_run = await ScannerService(db).run(
-                                    scanner, cfg.scanner_max_candidates
+                                    scanner, cfg.scanner_max_candidates,
+                                    active_segments=open_segments,
                                 )
                                 scanned += 1
                                 source = (scanner_run, False, None)
@@ -251,6 +271,13 @@ class RAEngine:
                 "errors": errors,
                 "interval_seconds": interval,
             }
+            log.info(
+                "scanner/algo cycle: scanners_active=%d scanner_attempts=%d "
+                "scanners_refreshed=%d algos_active=%d algos_run=%d "
+                "algos_failed=%d stale_algos=%d errors=%d",
+                len(scanner_ids), attempted_scans, scanned, len(algo_ids),
+                generated, failed_algos, stale_algos, len(errors),
+            )
             await asyncio.sleep(interval)
 
     async def _latest_scanner_snapshot(self, scanner_id):

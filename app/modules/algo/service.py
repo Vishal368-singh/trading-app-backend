@@ -1,3 +1,4 @@
+import logging
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -6,6 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.algo.models import Algo, AlgoRun
 from app.modules.scanner.service import ScannerService
+
+log = logging.getLogger("app.modules.ra.engine.algo")
 
 
 class AlgoService:
@@ -33,7 +36,7 @@ class AlgoService:
         return await self.run_from_scan(algo, scan)
 
     async def run_from_scan(self, algo: Algo, scan, *, stale: bool = False) -> AlgoRun:
-        """Create signal intents from an already-fetched scanner snapshot."""
+        """Create call recommendations and signal history from a scanner snapshot."""
         if scan.scanner_id != algo.scanner_id:
             raise HTTPException(409, "Scanner run does not belong to this algo")
         config = algo.config or {}
@@ -57,6 +60,10 @@ class AlgoService:
         self.db.add(run)
         await self.db.commit()
         await self.db.refresh(run)
+        log.info(
+            "Algo run completed: algo=%s signals=%d mode=signal_only stale=%s",
+            algo.id, len(signals), stale,
+        )
         return run
 
     async def record_failure(self, algo: Algo) -> AlgoRun:

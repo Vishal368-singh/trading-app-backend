@@ -22,7 +22,12 @@ class ScannerService:
             raise HTTPException(404, "Scanner not found")
         return row
 
-    async def run(self, scanner: Scanner, limit: int = 200) -> ScannerRun:
+    async def run(
+        self,
+        scanner: Scanner,
+        limit: int = 200,
+        active_segments: set[str] | None = None,
+    ) -> ScannerRun:
         from app.modules.ra.engine.scheduler import get_engine
 
         market_client = get_engine().client
@@ -30,6 +35,8 @@ class ScannerService:
             raise HTTPException(503, "Live market data is unavailable: Angel One credentials are not configured")
         criteria = scanner.criteria or {}
         query = select(Instrument).where(Instrument.provider == "angel_one")
+        if active_segments is not None:
+            query = query.where(Instrument.segment.in_(active_segments))
         if criteria.get("active_only", True):
             query = query.where(Instrument.is_active.is_(True))
         if criteria.get("segment"):
@@ -45,6 +52,8 @@ class ScannerService:
         if criteria.get("option_type"):
             query = query.where(Instrument.option_type == criteria["option_type"])
         instruments = (await self.db.scalars(query.order_by(Instrument.trading_symbol).limit(limit))).all()
+        # Release the DB connection before waiting on Angel One's shared quote gate.
+        await self.db.commit()
         wanted: dict[str, list[str]] = {}
         by_token: dict[tuple[str, str], Instrument] = {}
         for item in instruments:
