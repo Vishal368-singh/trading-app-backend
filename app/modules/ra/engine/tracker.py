@@ -61,6 +61,7 @@ class PriceTracker:
             )
         ).scalars().all()
         if not calls:
+            log.info("price run: live=0 updated=0 exited=[] expired=[]")
             return {"live_calls": 0, "prices_updated": 0, "exited": [], "expired_unapproved": []}
 
         wanted: dict[str, list[str]] = {}
@@ -104,11 +105,8 @@ class PriceTracker:
                 exited.append({"id": str(call.id), "symbol": call.symbol, "reason": reason})
 
         await db.commit()
-        if exited or expired:
-            log.info("price run: live=%d updated=%d exited=%s expired=%s",
-                     len(calls), updated, exited, expired)
-        else:
-            log.debug("price run: live=%d updated=%d", len(calls), updated)
+        log.info("price run: live=%d updated=%d exited=%s expired=%s",
+                 len(calls), updated, exited, expired)
         return {
             "live_calls": len(calls),
             "prices_updated": updated,

@@ -1,4 +1,4 @@
-"""Production entry point. Keep one process because RA runs in-process."""
+"""Production entry point for the HTTP API process only."""
 import uvicorn
 
 from app.core.config import settings

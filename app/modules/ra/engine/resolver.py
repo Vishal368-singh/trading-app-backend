@@ -21,7 +21,10 @@ async def equity(db: AsyncSession, symbol: str) -> Instrument | None:
         *_base(),
         Instrument.exchange == "NSE",
         Instrument.segment == "EQUITY",
-        Instrument.series == "EQ",
+        # The instrument master uses the -EQ suffix for most cash equities,
+        # but valid cash rows also appear without a suffix and are normalized
+        # as REGULAR. Accept both forms so those rows can drive RA signals.
+        Instrument.series.in_(("EQ", "REGULAR")),
         Instrument.symbol == symbol,
     ).limit(1)
     return (await db.execute(stmt)).scalar_one_or_none()

@@ -14,18 +14,18 @@ from app.db.session import AsyncSessionLocal
 from app.core.config import settings
 from app.api.v1.router import api_router
 from app.modules.ra.engine.logging_setup import setup_ra_logging
-from app.modules.ra.engine.scheduler import get_engine
+from app.db.session import engine as db_engine
 from app.modules.users.models import User
 from app.core.security import decode_token
 from uuid import UUID
 
 @asynccontextmanager
 async def lifespan(app):
-    setup_ra_logging()          # <-- first line
-    engine = get_engine()
-    await engine.start()
-    yield
-    await engine.stop()
+    setup_ra_logging()
+    try:
+        yield
+    finally:
+        await db_engine.dispose()
 
 
 api_log = logging.getLogger("app.api")

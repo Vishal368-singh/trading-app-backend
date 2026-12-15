@@ -50,6 +50,7 @@ class SignalGenerator:
     def __init__(self, client: AngelOneClient):
         self.client = client
         self._lock = asyncio.Lock()
+        self._candle_cache: dict[tuple, list] = {}
 
     async def run(
         self, db: AsyncSession, segment: str | None = None, force: bool = False
@@ -58,6 +59,11 @@ class SignalGenerator:
             return {"skipped": "a signal run is already in progress"}
 
         async with self._lock:
+            # Several targets use the same underlying history (for example an
+            # equity cash target and its futures target). Reuse it only within
+            # this run so repeated targets do not consume the candle API quota,
+            # while every later run still receives fresh market data.
+            self._candle_cache.clear()
             now = datetime.now(IST)
             cfg = get_engine_settings()
             skipped: Counter = Counter()
@@ -114,6 +120,24 @@ class SignalGenerator:
             )
         ).scalar_one()
 
+    async def _candles(self, instrument, profile, start, end):
+        key = (
+            instrument.exchange,
+            str(instrument.provider_token),
+            profile.interval,
+            start,
+            end,
+        )
+        if key not in self._candle_cache:
+            self._candle_cache[key] = await self.client.candles(
+                instrument.exchange,
+                instrument.provider_token,
+                profile.interval,
+                start,
+                end,
+            )
+        return self._candle_cache[key]
+
     async def _recent_exists(self, db, target: Target, strategy: str, now) -> bool:
         cutoff = now.astimezone(timezone.utc) - timedelta(
             hours=get_engine_settings().cooldown_hours
@@ -149,9 +173,8 @@ class SignalGenerator:
         if ref is None or signal_ref is None:
             return "instrument_not_found"
 
-        candles = await self.client.candles(
-            signal_ref.exchange, signal_ref.provider_token, profile.interval,
-            now - timedelta(days=profile.lookback_days), now,
+        candles = await self._candles(
+            signal_ref, profile, now - timedelta(days=profile.lookback_days), now
         )
         if not candles:
             return "no_candles"

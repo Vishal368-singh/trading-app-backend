@@ -1,16 +1,27 @@
 # Backend deployment
 
-1. Install dependencies with `pip install -r requirements.txt`.
-2. Create the server `.env` from `.env.example` and replace the database, JWT, admin, and Angel One placeholders with real values. Keep `.env` out of source control.
-3. Set `APP_ENV=production` and `DEBUG=false`. Set `RA_ENABLED=true` and `RA_AUTO_APPROVE=true` only when automatic RA call creation and publication are intended.
+1. Install dependencies in a virtual environment with `pip install -r requirements.txt`.
+2. Create `.env` from `.env.example`, set the database and authentication values, and keep `.env` out of source control. Configure Angel One credentials only when live market data is intended.
+3. Set `APP_ENV=production` and `DEBUG=false`. `RA_ENABLED` controls RA price, signal, and instrument jobs; `RA_SCANNER_AUTO_REFRESH_ENABLED` controls scanner and algo jobs.
 4. Apply the database schema with `alembic upgrade head`.
-5. Start the service with `python run_server.py` or the included `Procfile` command. The launcher binds to `SERVER_HOST` and `PORT` and always starts one Uvicorn worker because the RA, scanner, and algo schedulers run inside the application process.
+5. Run the API and scheduler separately: `python run_server.py` and `python -m app.core.scheduler`. The API lifespan does not start scheduling jobs. The scheduler holds a PostgreSQL advisory lock, so a second scheduler process exits instead of duplicating work.
 
-The health endpoint is `/health`; API routes use the `API_V1_PREFIX` setting. The RA status endpoint reports whether Angel One credentials are configured without returning credentials or the admin API key.
+For a 4 GB KVM VPS, run one API worker and one scheduler process. Example service definitions are in `deploy/systemd/`. Adjust their `WorkingDirectory`, `User`, and virtual environment path, then install and enable them:
 
-The instrument master is refreshed once when the RA scheduler starts and every 24 hours after a successful refresh. Failed refreshes retry hourly. The full equity, F&O, and MCX snapshot is applied atomically; missing rows are marked inactive while historical call references remain intact.
+```sh
+sudo cp deploy/systemd/trading-api.service deploy/systemd/trading-scheduler.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now trading-api.service trading-scheduler.service
+sudo systemctl status trading-api.service trading-scheduler.service
+sudo journalctl -u trading-api.service -f
+sudo journalctl -u trading-scheduler.service -f
+```
 
-Active saved scanners are refreshed automatically during weekday market sessions. Segment-specific scanners run only while that segment is open; broad scanners query only currently open segments. The default cycle waits 60 seconds after finishing a refresh and scans up to 200 instruments per scanner (`RA_SCANNER_REFRESH_INTERVAL_SECONDS` and `RA_SCANNER_MAX_CANDIDATES`). Angel One quote requests are batched at no more than 50 tokens and spaced by at least 1.1 seconds; candle requests are spaced by at least 2 seconds. Active algos save signal runs from fresh scanner snapshots. Algo output remains signal-only until stop-loss and target rules are configured. Scanner and algo run history is retained indefinitely, so database storage grows over time and must be monitored/backed up. Keep one application instance so multiple schedulers do not duplicate provider requests or signal runs. Set `RA_SCANNER_AUTO_REFRESH_ENABLED=false` to disable this loop independently of `RA_ENABLED`.
+The API uses a small database pool (4 connections plus 2 overflow in the sample unit); the scheduler uses 2 connections and no overflow. Override those values for your database capacity. PostgreSQL is required for the advisory lock.
+
+All scheduler timing is controlled by `SCHEDULER_*`, `PRICE_REFRESH_INTERVAL`, `CLOSED_MARKET_REFRESH_INTERVAL`, `RA_SIGNAL_INTERVAL`, `SCANNER_INTERVAL`, `ALGO_INTERVAL`, `INSTRUMENT_REFRESH_INTERVAL`, and `INSTRUMENT_RETRY_INTERVAL`. Defaults are 20 seconds for open-market prices, 10 minutes while markets are closed, 15 minutes for RA signals, 5 minutes for scanner refresh, 1 minute for algo execution, 24 hours for instrument refresh, and 1 hour for failed instrument retries. Jobs use the configured IANA timezone, coalesce missed intervals, and apply the configured misfire grace period so downtime does not trigger a burst of market work.
+
+Instrument refresh applies the equity, F&O, and MCX snapshot atomically; missing instruments are marked inactive while historical call references remain intact. Scanner refresh retains market-session checks and limits candidate scans using `RA_SCANNER_MAX_CANDIDATES`. Angel One quotes are batched at no more than 50 tokens; the existing provider throttles remain in effect.
 
 ## Subscriptions
 

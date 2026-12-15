@@ -7,7 +7,6 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.ra.engine.angel_client import AngelOneError
-#from app.modules.ra.engine.scheduler import get_engine
 from app.modules.ra.instruments.models import Instrument
 from app.modules.scanner.models import Scanner, ScannerRun
 
@@ -28,7 +27,7 @@ class ScannerService:
         limit: int = 200,
         active_segments: set[str] | None = None,
     ) -> ScannerRun:
-        from app.modules.ra.engine.scheduler import get_engine
+        from app.modules.ra.engine.service import get_engine
 
         market_client = get_engine().client
         if not market_client.settings.configured:

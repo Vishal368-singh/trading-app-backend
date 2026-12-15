@@ -16,7 +16,7 @@ from app.modules.ra.engine.admin_schemas import (
 )
 from app.modules.ra.engine.angel_client import AngelOneError
 from app.modules.ra.engine.logging_setup import log_inserts
-from app.modules.ra.engine.scheduler import get_engine
+from app.modules.ra.engine.service import get_engine
 from app.modules.ra.instruments.call_models import Call
 from app.modules.ra.instruments.call_schemas import (
     AdminCallListResponse, AdminCallResponse,
