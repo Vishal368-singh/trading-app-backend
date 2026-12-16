@@ -106,35 +106,25 @@ def build_scheduler(engine_service, config: SchedulerSettings | None = None) -> 
         return await engine_service.run_prices()
 
     async def generate_signals():
-        results = {}
         now = datetime.now(IST)
-        for segment in SESSIONS:
-            if can_enter(segment, now):
-                try:
-                    results[segment] = await engine_service.run_signals(segment=segment)
-                except Exception:
-                    log.exception("RA signal job failed for segment %s", segment)
-        return results
+        if not any(can_enter(segment, now) for segment in SESSIONS):
+            return {}
+        try:
+            # One combined run shares candle-cache entries across segments.
+            return await engine_service.run_signals()
+        except Exception:
+            log.exception("RA signal job failed")
+            return {"error": "signal generation failed; see scheduler log"}
 
     async def scanner_refresh():
-        # Scanner snapshots and RA calls are separate outputs. Refreshing
-        # scanners alone used to update ScannerRun rows but never create Call
-        # rows; call generation only happened on the slower RA signal job.
+        # Keep quote refreshes separate from candle-based RA signal generation.
+        # The dedicated RA job below owns candle requests; running them here as
+        # well would duplicate historical requests on every scanner interval.
         provision = await engine_service.ensure_system_research_templates()
         result = await engine_service.run_scanner_algo_cycle(
             run_scanners=True, run_algos=False,
         )
-        now = datetime.now(IST)
-        signals = {}
-        if get_engine_settings().enabled:
-            for segment in SESSIONS:
-                if can_enter(segment, now):
-                    try:
-                        signals[segment] = await engine_service.run_signals(segment=segment)
-                    except Exception:
-                        log.exception("Call generation during scanner refresh failed for %s", segment)
-                        signals[segment] = {"error": "call generation failed; see scheduler log"}
-        return {"templates": provision, "scanner_algo": result, "signals": signals}
+        return {"templates": provision, "scanner_algo": result}
 
     async def algo_execution():
         return await engine_service.run_scanner_algo_cycle(run_scanners=False, run_algos=True)

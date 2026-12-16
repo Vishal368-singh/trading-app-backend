@@ -43,7 +43,7 @@ class FakeRAService:
         self.calls.append("prices")
 
     async def run_signals(self, **kwargs):
-        self.calls.append(("signals", kwargs["segment"]))
+        self.calls.append(("signals", kwargs.get("segment")))
 
     async def ensure_system_research_templates(self):
         self.calls.append("templates")
@@ -135,9 +135,7 @@ def test_scheduler_executes_async_jobs_and_isolates_job_failures():
     asyncio.run(check())
 
 
-def test_scanner_refresh_also_generates_calls_for_open_segments(monkeypatch):
-    monkeypatch.setattr(scheduler_module, "can_enter", lambda segment, now: True)
-
+def test_scanner_refresh_does_not_duplicate_ra_signal_generation():
     async def check():
         service = FakeRAService()
         scheduler = scheduler_module.build_scheduler(
@@ -148,12 +146,25 @@ def test_scanner_refresh_also_generates_calls_for_open_segments(monkeypatch):
         assert service.calls == [
             "templates",
             ("scanner_algo", {"run_scanners": True, "run_algos": False}),
-            ("signals", "EQUITY"),
-            ("signals", "FO"),
-            ("signals", "COMMODITY"),
         ]
-        assert set(result["signals"]) == {"EQUITY", "FO", "COMMODITY"}
+        assert "signals" not in result
         assert result["templates"] == {"scanners_created": 3, "algos_created": 3}
+
+    asyncio.run(check())
+
+
+def test_ra_signal_job_runs_once_when_segments_are_open(monkeypatch):
+    monkeypatch.setattr(scheduler_module, "can_enter", lambda segment, now: True)
+
+    async def check():
+        service = FakeRAService()
+        scheduler = scheduler_module.build_scheduler(
+            service, scheduler_module.SchedulerSettings(_env_file=None),
+        )
+        result = await scheduler.get_job("ra_signal_generation").func()
+
+        assert service.calls == [("signals", None)]
+        assert result is None
 
     asyncio.run(check())
 
