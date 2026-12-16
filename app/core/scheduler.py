@@ -14,6 +14,11 @@ from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import text
 
+# The scheduler is a separate process from the API. Register every mapped
+# table (including users) before SQLAlchemy configures FK dependencies for
+# system-managed scanner/algo inserts.
+import app.db.model_registry  # noqa: F401
+
 from app.modules.ra.engine.config import (
     IST, SESSIONS, can_enter, get_engine_settings, market_open,
 )

@@ -56,6 +56,14 @@ class FakeRAService:
         self.calls.append(("scanner_algo", kwargs))
 
 
+def test_scheduler_import_registers_all_fk_target_models():
+    from app.db.base import Base
+
+    assert "users" in Base.metadata.tables
+    assert "scanners" in Base.metadata.tables
+    assert "algos" in Base.metadata.tables
+
+
 def test_scheduler_registers_stable_jobs_and_uses_environment_intervals(monkeypatch):
     monkeypatch.setenv("ALGO_INTERVAL", "77")
     config = scheduler_module.SchedulerSettings(
