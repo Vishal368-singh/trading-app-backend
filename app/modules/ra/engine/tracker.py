@@ -70,6 +70,10 @@ class PriceTracker:
                 wanted.setdefault(leg.instrument.exchange, []).append(
                     leg.instrument.provider_token
                 )
+        # Keep a scheduler DB connection out of the network wait. The
+        # scheduler has a deliberately small pool shared with scanner/algo and
+        # instrument jobs; the loaded ORM objects remain available after commit.
+        await db.commit()
         prices = await self.client.ltp(wanted)
 
         ttl = timedelta(hours=get_engine_settings().pending_ttl_hours)

@@ -173,6 +173,10 @@ class SignalGenerator:
         if ref is None or signal_ref is None:
             return "instrument_not_found"
 
+        # Instrument lookups above are complete. Release the DB connection
+        # before the rate-limited candle request so scanner/price jobs can use
+        # the scheduler's small connection pool while Angel One responds.
+        await db.commit()
         candles = await self._candles(
             signal_ref, profile, now - timedelta(days=profile.lookback_days), now
         )
@@ -187,6 +191,9 @@ class SignalGenerator:
         if t.product == "CASH" and signal.direction == "SELL":
             return "short_not_allowed_for_cash"
 
+        # The candle request has completed; release any connection acquired by
+        # later reads before fetching live prices.
+        await db.commit()
         ref_ltp = (
             await self.client.ltp({ref.exchange: [ref.provider_token]})
         ).get((ref.exchange, ref.provider_token))
@@ -206,6 +213,7 @@ class SignalGenerator:
             )
             if leg_ins is None:
                 return "option_not_found"
+            await db.commit()
             entry = (
                 await self.client.ltp({leg_ins.exchange: [leg_ins.provider_token]})
             ).get((leg_ins.exchange, leg_ins.provider_token))

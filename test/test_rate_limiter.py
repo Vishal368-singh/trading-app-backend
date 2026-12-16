@@ -304,7 +304,9 @@ def test_price_tracker_updates_prices_and_exits_at_levels():
         assert stop_call.legs[0].current_price == Decimal("90.0")
         assert target_call.legs[0].current_price == Decimal("110.0")
         assert all(call.status == "exited" for call in (stop_call, target_call))
-        assert db.commits == 1
+        # One commit releases the connection before LTP; the second persists
+        # the price and exit updates afterward.
+        assert db.commits == 2
 
     asyncio.run(check())
 
@@ -335,8 +337,14 @@ def test_signal_generation_builds_equity_fo_and_commodity_calls(monkeypatch):
     )
 
     class FakeDB:
+        def __init__(self):
+            self.commits = 0
+
         async def execute(self, _statement):
             return SimpleNamespace(first=lambda: None)
+
+        async def commit(self):
+            self.commits += 1
 
     class FakeClient:
         async def candles(self, *_args):
@@ -396,6 +404,7 @@ def test_signal_generation_builds_equity_fo_and_commodity_calls(monkeypatch):
         assert captured[0]["legs"][0]["action"] == "BUY"
         assert captured[2]["legs"][0]["instrument_id"] == fo_option.id
         assert captured[4]["legs"][0]["instrument_id"] == mcx_option.id
+        assert db.commits > 0
 
     asyncio.run(check())
 
