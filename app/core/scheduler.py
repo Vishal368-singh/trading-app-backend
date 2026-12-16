@@ -112,7 +112,22 @@ def build_scheduler(engine_service, config: SchedulerSettings | None = None) -> 
         return results
 
     async def scanner_refresh():
-        return await engine_service.run_scanner_algo_cycle(run_scanners=True, run_algos=False)
+        # Scanner snapshots and RA calls are separate outputs. Refreshing
+        # scanners alone used to update ScannerRun rows but never create Call
+        # rows; call generation only happened on the slower RA signal job.
+        result = await engine_service.run_scanner_algo_cycle(
+            run_scanners=True, run_algos=False,
+        )
+        now = datetime.now(IST)
+        signals = {}
+        for segment in SESSIONS:
+            if can_enter(segment, now):
+                try:
+                    signals[segment] = await engine_service.run_signals(segment=segment)
+                except Exception:
+                    log.exception("Call generation during scanner refresh failed for %s", segment)
+                    signals[segment] = {"error": "call generation failed; see scheduler log"}
+        return {"scanner_algo": result, "signals": signals}
 
     async def algo_execution():
         return await engine_service.run_scanner_algo_cycle(run_scanners=False, run_algos=True)
