@@ -2,7 +2,7 @@
 import asyncio
 import logging
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from app.db.session import get_db
 from app.modules.ra.engine.angel_client import AngelOneClient
@@ -13,6 +13,10 @@ from app.modules.ra.engine.config import (
 from app.modules.ra.engine.generator import SignalGenerator
 from app.modules.ra.engine.tracker import PriceTracker
 from app.modules.ra.instruments.service import InstrumentMasterService
+from app.modules.ra.engine.config import (
+    COMMODITY_FUTURES, COMMODITY_OPTIONS, EQUITY_SYMBOLS, INDEX_OPTIONS,
+    STOCK_FUTURES,
+)
 from app.modules.algo.models import Algo
 from app.modules.algo.service import AlgoService
 from app.modules.scanner.models import Scanner, ScannerRun
@@ -44,6 +48,7 @@ class RAEngine:
         self._scanner_algo_lock = asyncio.Lock()
         self._last_algo_snapshot: dict = {}
         self.scheduler_started_at: datetime | None = None
+        self.scanner_interval_seconds: int | None = None
         self._backfill_task: asyncio.Task | None = None
         self.last: dict = {"signals": None, "prices": None, "instruments": None, "scanner_algo": None}
 
@@ -68,6 +73,74 @@ class RAEngine:
                 result = await self.tracker.run(db)
             self.last["prices"] = {"at": datetime.now(IST).isoformat(), **result}
             return result
+
+    async def ensure_system_research_templates(self) -> dict:
+        """Idempotently provision the RA-backed scanner/algo set for the scheduler."""
+        definitions = (
+            ("EQUITY", {
+                "segment": "EQUITY", "symbols": EQUITY_SYMBOLS,
+                "instrument_types": ["EQ"], "active_only": True,
+            }),
+            ("FO", {
+                "segment": "FO",
+                "underlying_symbols": sorted(set(INDEX_OPTIONS + STOCK_FUTURES)),
+                "instrument_types": ["FUTIDX", "FUTSTK"], "active_only": True,
+            }),
+            ("COMMODITY", {
+                "segment": "COMMODITY",
+                "underlying_symbols": sorted(set(COMMODITY_FUTURES + COMMODITY_OPTIONS)),
+                "instrument_types": ["FUTCOM"], "active_only": True,
+            }),
+        )
+        created_scanners = created_algos = 0
+        async with db_session() as db:
+            for segment, criteria in definitions:
+                scanner_name = f"RA Auto Scanner - {segment}"
+                scanner = await db.scalar(
+                    select(Scanner).where(
+                        Scanner.is_system_managed.is_(True),
+                        Scanner.name == scanner_name,
+                    )
+                )
+                if scanner is None:
+                    scanner = Scanner(
+                        owner_id=None, name=scanner_name,
+                        description="System-managed scanner using the RA target universe.",
+                        criteria=criteria, is_active=True, is_system_managed=True,
+                    )
+                    db.add(scanner)
+                    await db.flush()
+                    created_scanners += 1
+                else:
+                    scanner.criteria = criteria
+                    scanner.is_active = True
+
+                algo_name = f"RA Auto Algo - {segment}"
+                algo = await db.scalar(
+                    select(Algo).where(
+                        Algo.is_system_managed.is_(True),
+                        Algo.scanner_id == scanner.id,
+                        Algo.name == algo_name,
+                    )
+                )
+                if algo is None:
+                    algo = Algo(
+                        owner_id=None, name=algo_name,
+                        description="System-managed algo that records fresh RA signals.",
+                        scanner_id=scanner.id,
+                        config={"direction": "BUY", "quantity": 1},
+                        is_active=True, is_system_managed=True,
+                    )
+                    db.add(algo)
+                    created_algos += 1
+                else:
+                    algo.is_active = True
+            await db.commit()
+        log.info(
+            "system research templates ready: scanners_created=%d algos_created=%d",
+            created_scanners, created_algos,
+        )
+        return {"scanners_created": created_scanners, "algos_created": created_algos}
 
     async def start_backfill(self, days: int, segment: str | None, dry_run: bool) -> bool:
         if self._backfill_task and not self._backfill_task.done():
@@ -189,7 +262,16 @@ class RAEngine:
                             and scanner_run.created_at < self.scheduler_started_at
                         ):
                             continue
-                        source = (scanner_run, True, None)
+                        refresh_interval = self.scanner_interval_seconds or cfg.scanner_refresh_interval_seconds
+                        snapshot_age = (
+                            datetime.now(timezone.utc) - scanner_run.created_at.astimezone(timezone.utc)
+                            if scanner_run.created_at else timedelta.max
+                        )
+                        source = (
+                            scanner_run,
+                            snapshot_age > timedelta(seconds=refresh_interval * 2),
+                            None,
+                        )
                         scanner_runs[algo.scanner_id] = source
                     if source is None:
                         # An active algo is an explicit request to use its scanner,

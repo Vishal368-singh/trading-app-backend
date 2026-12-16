@@ -115,19 +115,21 @@ def build_scheduler(engine_service, config: SchedulerSettings | None = None) -> 
         # Scanner snapshots and RA calls are separate outputs. Refreshing
         # scanners alone used to update ScannerRun rows but never create Call
         # rows; call generation only happened on the slower RA signal job.
+        provision = await engine_service.ensure_system_research_templates()
         result = await engine_service.run_scanner_algo_cycle(
             run_scanners=True, run_algos=False,
         )
         now = datetime.now(IST)
         signals = {}
-        for segment in SESSIONS:
-            if can_enter(segment, now):
-                try:
-                    signals[segment] = await engine_service.run_signals(segment=segment)
-                except Exception:
-                    log.exception("Call generation during scanner refresh failed for %s", segment)
-                    signals[segment] = {"error": "call generation failed; see scheduler log"}
-        return {"scanner_algo": result, "signals": signals}
+        if get_engine_settings().enabled:
+            for segment in SESSIONS:
+                if can_enter(segment, now):
+                    try:
+                        signals[segment] = await engine_service.run_signals(segment=segment)
+                    except Exception:
+                        log.exception("Call generation during scanner refresh failed for %s", segment)
+                        signals[segment] = {"error": "call generation failed; see scheduler log"}
+        return {"templates": provision, "scanner_algo": result, "signals": signals}
 
     async def algo_execution():
         return await engine_service.run_scanner_algo_cycle(run_scanners=False, run_algos=True)
@@ -222,6 +224,7 @@ class SchedulerRuntime:
         self.lock_connection = await _acquire_single_instance_lock(self.db_engine)
         try:
             self.engine_service.scheduler_started_at = datetime.now(IST)
+            self.engine_service.scanner_interval_seconds = self.config.SCANNER_INTERVAL
             self.scheduler = build_scheduler(self.engine_service, self.config)
             self.scheduler.start()
         except Exception:

@@ -3,7 +3,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.ra.engine.angel_client import AngelOneError
@@ -16,7 +16,10 @@ class ScannerService:
         self.db = db
 
     async def get(self, scanner_id: UUID, owner_id: UUID) -> Scanner:
-        row = await self.db.scalar(select(Scanner).where(Scanner.id == scanner_id, Scanner.owner_id == owner_id))
+        row = await self.db.scalar(select(Scanner).where(
+            Scanner.id == scanner_id,
+            or_(Scanner.owner_id == owner_id, Scanner.is_system_managed.is_(True)),
+        ))
         if row is None:
             raise HTTPException(404, "Scanner not found")
         return row
@@ -48,6 +51,10 @@ class ScannerService:
             query = query.where(Instrument.trading_symbol.ilike(f"%{criteria['symbol_contains']}%"))
         if criteria.get("underlying_symbol"):
             query = query.where(Instrument.underlying_symbol == criteria["underlying_symbol"])
+        if criteria.get("symbols"):
+            query = query.where(Instrument.symbol.in_(criteria["symbols"]))
+        if criteria.get("underlying_symbols"):
+            query = query.where(Instrument.underlying_symbol.in_(criteria["underlying_symbols"]))
         if criteria.get("option_type"):
             query = query.where(Instrument.option_type == criteria["option_type"])
         instruments = (await self.db.scalars(query.order_by(Instrument.trading_symbol).limit(limit))).all()
@@ -122,7 +129,9 @@ class ScannerService:
         return run
 
     async def list(self, owner_id: UUID, page: int, page_size: int):
-        base = select(Scanner).where(Scanner.owner_id == owner_id)
+        base = select(Scanner).where(
+            or_(Scanner.owner_id == owner_id, Scanner.is_system_managed.is_(True))
+        )
         total = await self.db.scalar(select(func.count()).select_from(base.subquery()))
         rows = (await self.db.scalars(base.order_by(Scanner.updated_at.desc()).offset((page - 1) * page_size).limit(page_size))).all()
         return {"total": total or 0, "page": page, "page_size": page_size, "data": rows}

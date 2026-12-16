@@ -23,6 +23,8 @@ All scheduler timing is controlled by `SCHEDULER_*`, `PRICE_REFRESH_INTERVAL`, `
 
 Instrument refresh applies the equity, F&O, and MCX snapshot atomically; missing instruments are marked inactive while historical call references remain intact. Scanner refresh retains market-session checks and limits candidate scans using `RA_SCANNER_MAX_CANDIDATES`. Angel One quotes are batched at no more than 50 tokens; the existing provider throttles remain in effect.
 
+On its first enabled scanner refresh, the scheduler idempotently provisions system-managed Equity, F&O, and Commodity scanners and linked algos from the RA target universe. It refreshes those scanners automatically and records fresh RA-generated signals in `algo_runs`; the RA engine remains the only path that creates trade calls. Apply the database migration before restarting the scheduler. System-managed entries appear in authenticated scanner/algo lists but cannot be edited or paused by users.
+
 ## Subscriptions
 
 Subscription access and checkout are controlled by `SUBSCRIPTIONS_ENFORCED` and

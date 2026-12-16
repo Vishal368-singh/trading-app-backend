@@ -43,6 +43,8 @@ async def get_algo(algo_id: UUID, user: User = Depends(get_current_user), db: As
 async def update_algo(algo_id: UUID, body: AlgoUpdate, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     service = AlgoService(db)
     row = await service.get(algo_id, user.id)
+    if row.is_system_managed:
+        raise HTTPException(409, "System-managed algos cannot be edited")
     changes = body.model_dump(exclude_unset=True)
     if changes.get("name") is not None:
         changes["name"] = changes["name"].strip()
@@ -60,6 +62,8 @@ async def update_algo(algo_id: UUID, body: AlgoUpdate, user: User = Depends(get_
 @router.delete("/{algo_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_algo(algo_id: UUID, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     row = await AlgoService(db).get(algo_id, user.id)
+    if row.is_system_managed:
+        raise HTTPException(409, "System-managed algos cannot be deleted")
     await db.delete(row)
     await db.commit()
 
@@ -68,6 +72,8 @@ async def delete_algo(algo_id: UUID, user: User = Depends(get_current_user), db:
 async def activate_algo(algo_id: UUID, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     service = AlgoService(db)
     row = await service.get(algo_id, user.id)
+    if row.is_system_managed:
+        raise HTTPException(409, "System-managed algos cannot be activated manually")
     await service.validate_scanner(row.scanner_id, user.id)
     row.is_active = True
     await db.commit()
@@ -78,6 +84,8 @@ async def activate_algo(algo_id: UUID, user: User = Depends(get_current_user), d
 @router.post("/{algo_id}/pause", response_model=AlgoResponse)
 async def pause_algo(algo_id: UUID, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     row = await AlgoService(db).get(algo_id, user.id)
+    if row.is_system_managed:
+        raise HTTPException(409, "System-managed algos cannot be paused")
     row.is_active = False
     await db.commit()
     await db.refresh(row)

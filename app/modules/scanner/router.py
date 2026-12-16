@@ -45,6 +45,8 @@ async def get_scanner(scanner_id: UUID, user: User = Depends(get_current_user), 
 async def update_scanner(scanner_id: UUID, body: ScannerUpdate, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     service = ScannerService(db)
     row = await service.get(scanner_id, user.id)
+    if row.is_system_managed:
+        raise HTTPException(409, "System-managed scanners cannot be edited")
     changes = body.model_dump(exclude_unset=True)
     if "name" in changes and changes["name"] is not None:
         changes["name"] = changes["name"].strip()
@@ -60,6 +62,8 @@ async def update_scanner(scanner_id: UUID, body: ScannerUpdate, user: User = Dep
 @router.delete("/{scanner_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_scanner(scanner_id: UUID, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     row = await ScannerService(db).get(scanner_id, user.id)
+    if row.is_system_managed:
+        raise HTTPException(409, "System-managed scanners cannot be deleted")
     await db.delete(row)
     await db.commit()
 

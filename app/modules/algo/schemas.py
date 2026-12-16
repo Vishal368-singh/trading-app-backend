@@ -29,12 +29,13 @@ class AlgoUpdate(BaseModel):
 class AlgoResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
-    owner_id: UUID
+    owner_id: UUID | None
     name: str
     description: str | None
     scanner_id: UUID
     config: dict[str, Any]
     is_active: bool
+    is_system_managed: bool = False
     created_at: datetime
     updated_at: datetime
 

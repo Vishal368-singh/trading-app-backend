@@ -45,6 +45,10 @@ class FakeRAService:
     async def run_signals(self, **kwargs):
         self.calls.append(("signals", kwargs["segment"]))
 
+    async def ensure_system_research_templates(self):
+        self.calls.append("templates")
+        return {"scanners_created": 3, "algos_created": 3}
+
     async def run_instrument_sync(self):
         self.calls.append("instruments")
 
@@ -119,6 +123,29 @@ def test_scheduler_executes_async_jobs_and_isolates_job_failures():
         assert service.calls == [(
             "scanner_algo", {"run_scanners": False, "run_algos": True},
         )]
+
+    asyncio.run(check())
+
+
+def test_scanner_refresh_also_generates_calls_for_open_segments(monkeypatch):
+    monkeypatch.setattr(scheduler_module, "can_enter", lambda segment, now: True)
+
+    async def check():
+        service = FakeRAService()
+        scheduler = scheduler_module.build_scheduler(
+            service, scheduler_module.SchedulerSettings(_env_file=None),
+        )
+        result = await scheduler.get_job("scanner_refresh").func()
+
+        assert service.calls == [
+            "templates",
+            ("scanner_algo", {"run_scanners": True, "run_algos": False}),
+            ("signals", "EQUITY"),
+            ("signals", "FO"),
+            ("signals", "COMMODITY"),
+        ]
+        assert set(result["signals"]) == {"EQUITY", "FO", "COMMODITY"}
+        assert result["templates"] == {"scanners_created": 3, "algos_created": 3}
 
     asyncio.run(check())
 
