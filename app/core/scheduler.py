@@ -108,10 +108,23 @@ def build_scheduler(engine_service, config: SchedulerSettings | None = None) -> 
     async def generate_signals():
         now = datetime.now(IST)
         if not any(can_enter(segment, now) for segment in SESSIONS):
+            log.info("RA signal job skipped: outside all segment entry windows at %s", now.isoformat())
             return {}
         try:
             # One combined run shares candle-cache entries across segments.
-            return await engine_service.run_signals()
+            result = await engine_service.run_signals()
+            result_data = result if isinstance(result, dict) else {}
+            if result_data.get("skipped"):
+                log.info("RA signal job did not run: %s", result_data["skipped"])
+            else:
+                log.info(
+                    "RA signal job result: scanned=%s created=%s skipped=%s errors=%s",
+                    result_data.get("scanned", 0),
+                    len(result_data.get("created", [])),
+                    result_data.get("skipped", {}),
+                    len(result_data.get("errors", [])),
+                )
+            return result
         except Exception:
             log.exception("RA signal job failed")
             return {"error": "signal generation failed; see scheduler log"}
