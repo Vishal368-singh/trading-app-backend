@@ -17,7 +17,7 @@ sudo journalctl -u trading-api.service -f
 sudo journalctl -u trading-scheduler.service -f
 ```
 
-The API uses a small database pool (4 connections plus 2 overflow in the sample unit); the scheduler uses 2 connections and no overflow. Override those values for your database capacity. PostgreSQL is required for the advisory lock.
+The API uses a small database pool (4 connections plus 2 overflow in the sample unit); the scheduler defaults to 4 connections plus 2 overflow. The scheduler keeps one connection checked out for its PostgreSQL advisory lock, so its remaining pool capacity serves overlapping price, signal, and scanner jobs. Override those values for your database capacity. PostgreSQL is required for the advisory lock.
 
 All scheduler timing is controlled by `SCHEDULER_*`, `PRICE_REFRESH_INTERVAL`, `CLOSED_MARKET_REFRESH_INTERVAL`, `RA_SIGNAL_INTERVAL`, `SCANNER_INTERVAL`, `ALGO_INTERVAL`, `INSTRUMENT_REFRESH_INTERVAL`, and `INSTRUMENT_RETRY_INTERVAL`. Defaults are 20 seconds for open-market prices, 10 minutes while markets are closed, 15 minutes for RA signals, 5 minutes for scanner refresh, 1 minute for algo execution, 24 hours for instrument refresh, and 1 hour for failed instrument retries. Jobs use the configured IANA timezone, coalesce missed intervals, and apply the configured misfire grace period so downtime does not trigger a burst of market work.
 

@@ -9,8 +9,8 @@ User=trading-app
 Group=trading-app
 WorkingDirectory=/opt/trading-app-backend
 EnvironmentFile=/opt/trading-app-backend/.env
-Environment=DB_POOL_SIZE=2
-Environment=DB_MAX_OVERFLOW=0
+Environment=DB_POOL_SIZE=4
+Environment=DB_MAX_OVERFLOW=2
 ExecStart=/opt/trading-app-backend/.venv/bin/python -m app.core.scheduler
 Restart=on-failure
 RestartSec=10
