@@ -17,7 +17,9 @@ LOGIN_PATH = "/rest/auth/angelbroking/user/v1/loginByPassword"
 QUOTE_PATH = "/rest/secure/angelbroking/market/v1/quote/"
 CANDLE_PATH = "/rest/secure/angelbroking/historical/v1/getCandleData"
 
-AUTH_ERROR_CODES = {"AG8001", "AG8002", "AG8003", "AB8050", "AB8051"}
+AUTH_ERROR_CODES = {
+    "AG8001", "AG8002", "AG8003", "AB1010", "AB1011", "AB8050", "AB8051",
+}
 MAX_TOKENS_PER_QUOTE = 50          # Angel One limit per request
 
 
@@ -74,6 +76,16 @@ class AngelOneClient:
             headers["Authorization"] = f"Bearer {self._jwt}"
         return headers
 
+    @staticmethod
+    def _api_failure(path: str, attempt: int, status: int | str, category: str, detail: str):
+        """Log one credential-free, single-line summary for a failed request."""
+        safe_detail = " ".join(str(detail).split())[:200] or "no provider detail"
+        log.error(
+            "Angel One API failure path=%s status=%s attempt=%d category=%s detail=%s",
+            path, status, attempt, category, safe_detail,
+        )
+        return AngelOneError(f"Angel One {category} on {path}: {safe_detail}")
+
     async def login(self, force: bool = False) -> None:
         async with self._login_lock:
             if self._jwt and not force:
@@ -95,7 +107,6 @@ class AngelOneClient:
             if not token:
                 raise AngelOneError("Login succeeded but no jwtToken returned.")
             self._jwt = token.removeprefix("Bearer ").strip()
-            log.info("Angel One login OK")
 
     # ---------------- transport ----------------
         
@@ -129,9 +140,10 @@ class AngelOneClient:
                     )
 
             except httpx.HTTPError as exc:
-                raise AngelOneError(
-                    "Unable to connect to Angel One market data service."
-                ) from exc
+                error = self._api_failure(
+                    path, attempt + 1, "network", "transport_error", str(exc)
+                )
+                raise error from exc
 
             response_text = resp.text.lower()
 
@@ -208,9 +220,21 @@ class AngelOneClient:
             # ---------------- RESPONSE ----------------
             try:
                 body = resp.json()
-            except ValueError:
-                raise AngelOneError(
-                    f"Non-JSON response (HTTP {resp.status_code})"
+            except ValueError as exc:
+                raise self._api_failure(
+                    path, attempt + 1, resp.status_code, "invalid_json", "response was not JSON"
+                ) from exc
+
+            if not isinstance(body, dict):
+                raise self._api_failure(
+                    path, attempt + 1, resp.status_code, "invalid_response",
+                    f"expected JSON object, received {type(body).__name__}",
+                )
+
+            if not resp.is_success:
+                message = body.get("message") or body.get("error") or f"HTTP {resp.status_code}"
+                raise self._api_failure(
+                    path, attempt + 1, resp.status_code, "http_error", str(message)
                 )
 
             if body.get("status") is False or body.get("success") is False:
@@ -236,12 +260,25 @@ class AngelOneClient:
 
                     break
 
-                raise AngelOneError(f"{code} {message}".strip())
+                raise self._api_failure(
+                    path, attempt + 1, resp.status_code, "provider_error",
+                    f"{code} {message}".strip(),
+                )
 
+            if body.get("status") is not True and body.get("success") is not True:
+                raise self._api_failure(
+                    path, attempt + 1, resp.status_code, "invalid_response",
+                    "missing successful status flag",
+                )
+
+            log.info(
+                "Angel One API success path=%s status=%d attempt=%d",
+                path, resp.status_code, attempt + 1,
+            )
             return body.get("data")
 
-        raise AngelOneError(
-            f"Angel One request failed after retries: {last_error}"
+        raise self._api_failure(
+            path, max_attempts, "retry_exhausted", "retries_exhausted", last_error
         )
 
 
@@ -267,11 +304,26 @@ class AngelOneClient:
                 {"mode": "LTP", "exchangeTokens": grouped},
                 gate=self._quote_gate,
             )
-            for row in (data or {}).get("fetched", []):
+            if not isinstance(data, dict) or not isinstance(data.get("fetched", []), list):
+                raise self._api_failure(
+                    QUOTE_PATH, 1, 200, "invalid_payload", "LTP data.fetched must be an array",
+                )
+            for row in data.get("fetched", []):
+                if not isinstance(row, dict):
+                    continue
                 price = row.get("ltp")
                 if price is None:
                     continue
-                result[(row["exchange"], str(row["symbolToken"]))] = float(price)
+                exchange, token = row.get("exchange"), row.get("symbolToken")
+                if not exchange or token is None:
+                    continue
+                try:
+                    result[(exchange, str(token))] = float(price)
+                except (TypeError, ValueError):
+                    log.warning(
+                        "Angel One quote row ignored path=%s reason=invalid_ltp exchange=%s token=%s",
+                        QUOTE_PATH, exchange, token,
+                    )
 
         return result
 
@@ -294,7 +346,13 @@ class AngelOneClient:
                 {"mode": "FULL", "exchangeTokens": grouped},
                 gate=self._quote_gate,
             )
-            for row in (data or {}).get("fetched", []):
+            if not isinstance(data, dict) or not isinstance(data.get("fetched", []), list):
+                raise self._api_failure(
+                    QUOTE_PATH, 1, 200, "invalid_payload", "FULL data.fetched must be an array",
+                )
+            for row in data.get("fetched", []):
+                if not isinstance(row, dict):
+                    continue
                 token = str(row.get("symbolToken", ""))
                 exchange = row.get("exchange")
                 if not exchange or not token:
@@ -330,16 +388,27 @@ class AngelOneClient:
         }
         data = await self._post(CANDLE_PATH, payload, gate=self._candle_gate)
 
+        if data is not None and not isinstance(data, list):
+            raise self._api_failure(
+                CANDLE_PATH, 1, 200, "invalid_payload", "candle data must be an array",
+            )
         candles = []
         for row in data or []:
-            candles.append(
-                Candle(
-                    ts=datetime.fromisoformat(row[0]),
-                    open=float(row[1]),
-                    high=float(row[2]),
-                    low=float(row[3]),
-                    close=float(row[4]),
-                    volume=float(row[5]),
+            try:
+                if not isinstance(row, (list, tuple)) or len(row) < 6:
+                    raise ValueError("expected [timestamp, open, high, low, close, volume]")
+                candles.append(
+                    Candle(
+                        ts=datetime.fromisoformat(row[0]),
+                        open=float(row[1]),
+                        high=float(row[2]),
+                        low=float(row[3]),
+                        close=float(row[4]),
+                        volume=float(row[5]),
+                    )
                 )
-            )
+            except (TypeError, ValueError, IndexError) as exc:
+                raise self._api_failure(
+                    CANDLE_PATH, 1, 200, "invalid_payload", str(exc),
+                ) from exc
         return candles

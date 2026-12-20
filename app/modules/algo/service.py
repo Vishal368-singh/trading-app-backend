@@ -117,13 +117,13 @@ class AlgoService:
             })
         return signals
 
-    async def record_failure(self, algo: Algo) -> AlgoRun:
-        """Persist an empty failed run when no usable scanner snapshot exists."""
+    async def record_failure(self, algo: Algo, error: str | None = None) -> AlgoRun:
+        """Persist a failed run and its diagnostic when no usable snapshot exists."""
         run = AlgoRun(
             algo_id=algo.id,
             status="failed",
             signal_count=0,
-            signals=[],
+            signals=[{"error": error}] if error else [],
         )
         self.db.add(run)
         await self.db.commit()

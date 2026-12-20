@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime, timezone
 from decimal import Decimal
 from uuid import UUID
@@ -9,6 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.ra.engine.angel_client import AngelOneError
 from app.modules.ra.instruments.models import Instrument
 from app.modules.scanner.models import Scanner, ScannerRun
+
+log = logging.getLogger(__name__)
 
 
 class ScannerService:
@@ -68,8 +71,16 @@ class ScannerService:
             by_token[(item.exchange, token)] = item
         try:
             quotes = await market_client.quote_snapshot(wanted)
-        except AngelOneError as exc:
-            raise HTTPException(502, f"Live market data provider failed: {exc}") from exc
+        except Exception as exc:
+            # Provider adapters can raise transport, decoding, or unexpected
+            # runtime errors. Keep the API response stable and retain a trace.
+            log.exception("Scanner quote request failed: scanner=%s", scanner.id)
+            detail = (
+                f"Live market data provider failed: {exc}"
+                if isinstance(exc, AngelOneError)
+                else "Live market data provider request failed"
+            )
+            raise HTTPException(502, detail) from exc
 
         quote_time = datetime.now(timezone.utc)
         results = []

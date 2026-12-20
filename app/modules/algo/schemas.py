@@ -1,29 +1,8 @@
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
-
-
-class AlgoConfig(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    direction: Literal["BUY", "SELL"] = "BUY"
-    quantity: int = Field(default=1, ge=1, le=100000)
-
-
-class AlgoCreate(BaseModel):
-    name: str = Field(min_length=1, max_length=120)
-    description: str | None = Field(default=None, max_length=2000)
-    scanner_id: UUID
-    config: AlgoConfig = Field(default_factory=AlgoConfig)
-
-
-class AlgoUpdate(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=120)
-    description: str | None = Field(default=None, max_length=2000)
-    scanner_id: UUID | None = None
-    config: AlgoConfig | None = None
-    is_active: bool | None = None
+from pydantic import BaseModel, ConfigDict
 
 
 class AlgoResponse(BaseModel):

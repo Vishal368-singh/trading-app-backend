@@ -21,7 +21,7 @@ class AngelSettings(BaseSettings):
     pin: str = ""
     totp_secret: str = ""
 
-    base_url: str = "https://apiconnect.angelbroking.com"
+    base_url: str = "https://apiconnect.angelone.in"
     client_local_ip: str = "127.0.0.1"
     client_public_ip: str = "127.0.0.1"
     mac_address: str = "00:00:00:00:00:00"
@@ -51,9 +51,9 @@ class EngineSettings(BaseSettings):
     scanner_max_candidates: int = 200        # candidates per saved scanner per refresh
     instrument_sync_interval_seconds: int = 86400  # refresh the full instrument master daily
     instrument_sync_retry_seconds: int = 3600       # retry a failed master refresh hourly
-    max_live_per_segment: int = 8
-    max_new_per_run: int = 3
-    cooldown_hours: int = 24                # no repeat call on same symbol+strategy
+    max_live_per_segment: int = 0           # 0 disables the segment capacity limit
+    max_new_per_run: int = 0                # 0 disables the per-run creation limit
+    cooldown_hours: int = 0                 # 0 allows a fresh call on every valid signal
     swing_max_hold_days: int = 10
     pending_ttl_hours: int = 12             # unapproved calls are dropped after this long
     equity_quantity: int = 1                # shares per equity call (P&L is per this quantity)

@@ -343,6 +343,17 @@ class RAEngine:
                 failed_algos += 1
                 errors.append(f"algo {algo_id}: {exc}")
                 log.exception("Scheduled algo run failed for %s", algo_id)
+                # Keep failures visible in algo history. Use a new session
+                # because the failed operation may have invalidated its one.
+                try:
+                    async with db_session() as failure_db:
+                        failed_algo = await failure_db.scalar(
+                            select(Algo).where(Algo.id == algo_id, Algo.is_active.is_(True))
+                        )
+                        if failed_algo is not None:
+                            await AlgoService(failure_db).record_failure(failed_algo, str(exc))
+                except Exception:
+                    log.exception("Could not persist failed algo run for %s", algo_id)
 
         self.last["scanner_algo"] = {
             "at": started_at.isoformat(), "scanners_refreshed": scanned,

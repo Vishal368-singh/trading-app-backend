@@ -6,6 +6,8 @@ env/
 py-env/
 .py-env
 
+.docs/
+.DEPLOYMENT.md
 # Python cache
 __pycache__/
 *.py[cod]

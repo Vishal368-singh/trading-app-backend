@@ -257,6 +257,62 @@ def test_angel_one_rate_limit_response_retries_after_cooldown(monkeypatch):
     asyncio.run(check())
 
 
+def test_angel_one_http_failure_has_one_line_diagnostic(caplog):
+    from app.modules.ra.engine.angel_client import AUTH_ERROR_CODES, AngelOneError
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            400,
+            json={"status": True, "message": "request rejected", "data": {}},
+        )
+
+    async def check():
+        settings = AngelSettings(
+            api_key="test-api-key", client_code=f"log-test-{uuid4()}",
+            pin="test-pin", totp_secret="JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
+        )
+        client = AngelOneClient(settings=settings, transport=httpx.MockTransport(handler))
+        try:
+            await client._post("/test", {}, auth=False)
+        except AngelOneError as exc:
+            assert "request rejected" in str(exc)
+        else:
+            raise AssertionError("HTTP 400 response must fail even if body.status is true")
+
+    asyncio.run(check())
+    records = [
+        record for record in caplog.records
+        if "Angel One API failure" in record.getMessage()
+    ]
+    assert len(records) == 1
+    assert "path=/test status=400 attempt=1 category=http_error" in records[0].getMessage()
+    assert "AB1010" in AUTH_ERROR_CODES
+    assert "AB1011" in AUTH_ERROR_CODES
+
+
+def test_angel_one_success_has_one_line_diagnostic(caplog):
+    caplog.set_level("INFO", logger="app.modules.ra.engine.angel_client")
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"status": True, "data": {"ok": True}})
+
+    async def check():
+        settings = AngelSettings(
+            api_key="test-api-key", client_code=f"log-test-{uuid4()}",
+            pin="test-pin", totp_secret="JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
+        )
+        client = AngelOneClient(settings=settings, transport=httpx.MockTransport(handler))
+        assert await client._post("/test", {}, auth=False) == {"ok": True}
+
+    asyncio.run(check())
+    records = [
+        record for record in caplog.records
+        if "Angel One API success" in record.getMessage()
+    ]
+    assert len(records) == 1
+    assert "path=/test status=200 attempt=1" in records[0].getMessage()
+
+
 def test_price_tracker_updates_prices_and_exits_at_levels():
     class FakeClient:
         async def ltp(self, _wanted):
@@ -409,28 +465,30 @@ def test_signal_generation_builds_equity_fo_and_commodity_calls(monkeypatch):
     asyncio.run(check())
 
 
-def test_live_call_cap_skips_generation_at_limit(monkeypatch):
+def test_unlimited_call_settings_do_not_skip_generation_for_capacity(monkeypatch):
     import app.modules.ra.engine.generator as generator_module
 
     target = SimpleNamespace(segment="EQUITY", product="CASH", underlying="TEST", profile="DAILY")
-    config = SimpleNamespace(max_new_per_run=3, max_live_per_segment=8)
-    statements = []
+    config = SimpleNamespace(max_new_per_run=0, max_live_per_segment=0)
 
     class FakeDB:
-        async def execute(self, statement):
-            statements.append(str(statement.compile(compile_kwargs={"literal_binds": True})))
-            return SimpleNamespace(scalar_one=lambda: 8)
+        async def execute(self, _statement):
+            raise AssertionError("capacity query should be disabled")
 
     monkeypatch.setattr(generator_module, "TARGETS", [target])
     monkeypatch.setattr(generator_module, "get_engine_settings", lambda: config)
 
     async def check():
         generator = SignalGenerator(SimpleNamespace())
+        async def process(*_args):
+            return {"id": "call-1", "symbol": "TEST"}
+        generator._process = process
+
         result = await generator.run(FakeDB(), segment="EQUITY", force=True)
-        assert result["scanned"] == 0
-        assert result["skipped"]["max_live_for_segment"] == 1
-        assert "calls.status = 'live'" in statements[0]
-        assert "calls.approval_status != 'rejected'" in statements[0]
+        assert result["scanned"] == 1
+        assert result["created"] == [{"id": "call-1", "symbol": "TEST"}]
+        assert "max_live_for_segment" not in result["skipped"]
+        assert "max_new_per_run_reached" not in result["skipped"]
 
     asyncio.run(check())
 
@@ -459,5 +517,28 @@ def test_recent_call_query_suppresses_duplicate_ra_calls(monkeypatch):
         assert "calls.symbol = 'NIFTY'" in db.sql
         assert "calls.strategy = 'Single strike option trade'" in db.sql
         assert "calls.recommended_at >=" in db.sql
+
+    asyncio.run(check())
+
+
+def test_zero_cooldown_does_not_skip_a_fresh_signal(monkeypatch):
+    import app.modules.ra.engine.generator as generator_module
+
+    monkeypatch.setattr(
+        generator_module, "get_engine_settings",
+        lambda: SimpleNamespace(cooldown_hours=0),
+    )
+
+    class FakeDB:
+        async def execute(self, _statement):
+            raise AssertionError("cooldown query should be disabled")
+
+    async def check():
+        duplicate = await SignalGenerator(SimpleNamespace())._recent_exists(
+            FakeDB(), SimpleNamespace(segment="FO", underlying="NIFTY"),
+            "Single strike option trade",
+            datetime.fromisoformat("2026-12-15T11:00:00+05:30"),
+        )
+        assert duplicate is False
 
     asyncio.run(check())

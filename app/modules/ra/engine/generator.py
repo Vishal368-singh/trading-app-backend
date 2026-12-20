@@ -76,19 +76,28 @@ class SignalGenerator:
                 if not force and not can_enter(target.segment, now):
                     skipped["outside_entry_window"] += 1
                     continue
-                if len(created) >= cfg.max_new_per_run:
+                if cfg.max_new_per_run > 0 and len(created) >= cfg.max_new_per_run:
                     skipped["max_new_per_run_reached"] += 1
                     continue
-                if await self._live_count(db, target.segment) >= cfg.max_live_per_segment:
-                    skipped["max_live_for_segment"] += 1
-                    continue
-
-                scanned += 1
                 try:
+                    if (
+                        cfg.max_live_per_segment > 0
+                        and await self._live_count(db, target.segment) >= cfg.max_live_per_segment
+                    ):
+                        skipped["max_live_for_segment"] += 1
+                        continue
+
+                    scanned += 1
                     outcome = await self._process(db, target, now, force)
                 except Exception as exc:                      # keep scanning the rest
                     log.exception("Signal scan failed for %s", target)
                     errors.append(f"{target.segment}/{target.underlying}: {exc}")
+                    # A failed query or write can leave an AsyncSession in a
+                    # failed transaction. Roll it back before the next target.
+                    try:
+                        await db.rollback()
+                    except Exception:
+                        log.exception("Could not roll back after signal scan failure for %s", target)
                     continue
 
                 if isinstance(outcome, str):
@@ -139,9 +148,10 @@ class SignalGenerator:
         return self._candle_cache[key]
 
     async def _recent_exists(self, db, target: Target, strategy: str, now) -> bool:
-        cutoff = now.astimezone(timezone.utc) - timedelta(
-            hours=get_engine_settings().cooldown_hours
-        )
+        cooldown_hours = get_engine_settings().cooldown_hours
+        if cooldown_hours <= 0:
+            return False
+        cutoff = now.astimezone(timezone.utc) - timedelta(hours=cooldown_hours)
         stmt = select(Call.id).where(
             Call.segment == target.segment,
             Call.symbol == target.underlying,
