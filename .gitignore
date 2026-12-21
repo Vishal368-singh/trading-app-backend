@@ -6,6 +6,14 @@ env/
 py-env/
 .py-env
 
+# Admin portal
+admin-portal/node_modules/
+admin-portal/.angular/
+admin-portal/dist/
+admin-portal/.env
+admin-portal/.npm-cache/
+admin-portal/.chrome-*/
+
 .docs/
 .DEPLOYMENT.md
 # Python cache
@@ -37,3 +45,19 @@ htmlcov/
 # OS files
 .DS_Store
 Thumbs.db
+
+#Node Modules
+./node_modules
+node_modules/
+./dist
+dist/
+.angular/
+angular/
+.npm-cache/
+./npm-cache
+./.chrome-diagnostic
+.chrome-diagnostic/
+.npm-cache/
+.chrome-test-profile/
+.chrome-test-profile2/
+.chrome-test-profile3/

@@ -4,6 +4,7 @@ import logging
 from time import perf_counter
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.openapi.utils import get_openapi
 from jose import JWTError
@@ -38,6 +39,14 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[origin.strip() for origin in settings.CORS_ALLOW_ORIGINS.split(",") if origin.strip()],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 
 @app.middleware("http")
 async def log_api_requests(request: Request, call_next):
@@ -53,9 +62,16 @@ async def log_api_requests(request: Request, call_next):
         f"{prefix}/auth/verify-otp",
         f"{prefix}/auth/reset-password",
     }
+    admin_key_paths = {
+        f"{prefix}/ra/admin",
+        f"{prefix}/instruments/search",
+    }
+    uses_admin_key = path in admin_key_paths or any(
+        path.startswith(f"{admin_path}/") for admin_path in admin_key_paths
+    )
 
     try:
-        if path.startswith(f"{prefix}/") and path not in public_auth_paths and method != "OPTIONS":
+        if path.startswith(f"{prefix}/") and path not in public_auth_paths and not uses_admin_key and method != "OPTIONS":
             authorization = request.headers.get("Authorization", "")
             scheme, separator, token = authorization.partition(" ")
             if not separator or scheme.lower() != "bearer" or not token.strip():

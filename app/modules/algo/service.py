@@ -110,6 +110,7 @@ class AlgoService:
                 "source_snapshot_created_at": snapshot_created_at,
                 "source_data_stale": stale,
                 "ra_call_id": str(call.id),
+                "ra_source": call.source,
                 "direction": leg.action,
                 "quantity": leg.lots,
                 "execution_mode": "signal_only",

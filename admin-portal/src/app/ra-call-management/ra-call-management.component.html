@@ -1,0 +1,279 @@
+<section class="section-heading">
+  <div>
+    <div class="eyebrow">RESEARCH DESK</div>
+    <h2>RA call management</h2>
+    <p>Create calls, check the review queue, and publish approved research.</p>
+  </div>
+  <span class="count-pill">{{ calls().length }} {{ callFilter }} calls</span>
+</section>
+
+@if (error()) {
+  <div class="toast error-toast">
+    <strong>Request failed</strong><span>{{ error() }}</span
+    ><button (click)="error.set('')">×</button>
+  </div>
+}
+@if (notice()) {
+  <div class="toast success-toast">
+    <span class="toast-check">✓</span><span>{{ notice() }}</span
+    ><button (click)="notice.set('')">×</button>
+  </div>
+}
+@if (!connected) {
+  <div class="empty-state">
+    <span class="empty-symbol">⌁</span>
+    <h3>Connect to manage RA calls</h3>
+    <p>Provide the admin key above to search instruments and review calls.</p>
+  </div>
+} @else {
+  <div class="ra-layout">
+    <section class="panel create-panel">
+      <div class="panel-heading">
+        <div>
+          <span class="eyebrow">NEW RECOMMENDATION</span>
+          <h3>Create RA call</h3>
+        </div>
+        <span class="draft-tag">Saved as pending</span>
+      </div>
+      <div class="form-grid">
+        <label
+          >Market segment<select [(ngModel)]="segment" name="segment">
+            <option value="EQUITY">Equity</option>
+            <option value="FO">Futures & options</option>
+            <option value="COMMODITY">Commodity</option>
+          </select></label
+        >
+        <label
+          >Instrument search
+          <div class="search-control">
+            <input
+              [(ngModel)]="instrumentSearch"
+              name="instrumentSearch"
+              placeholder="Symbol, e.g. RELIANCE"
+              (keydown.enter)="search(); $event.preventDefault()"
+            /><button class="secondary" (click)="search()" [disabled]="busy()">
+              Search
+            </button>
+          </div></label
+        >
+        @if (instruments().length) {
+          <div class="instrument-results">
+            @for (item of instruments(); track item.id) {
+              <button
+                class="instrument-option"
+                (click)="chooseInstrument(item)"
+              >
+                <span
+                  ><strong>{{ item.trading_symbol }}</strong
+                  ><small
+                    >{{ item.name || item.underlying_symbol || item.symbol }} ·
+                    {{ item.exchange }}</small
+                  ></span
+                ><span class="instrument-detail"
+                  >{{ item.instrument_type }}
+                  @if (item.expiry_date) {
+                    · {{ item.expiry_date }}
+                  }
+                  <b>Select</b></span
+                >
+              </button>
+            }
+          </div>
+        }
+        @if (selectedInstrument; as picked) {
+          <div class="selected-instrument">
+            <span>SELECTED INSTRUMENT</span
+            ><strong>{{ picked.trading_symbol }}</strong
+            ><small
+              >{{ picked.segment }} · {{ picked.exchange }} · ID
+              {{ picked.id }}</small
+            ><button (click)="selectedInstrument = null">Change</button>
+          </div>
+        }
+        <label
+          >Strategy<input
+            [(ngModel)]="strategy"
+            name="strategy"
+            placeholder="Breakout continuation"
+        /></label>
+        <label
+          >Sentiment<select [(ngModel)]="sentiment" name="sentiment">
+            <option value="bullish">Bullish</option>
+            <option value="bearish">Bearish</option>
+            <option value="neutral">Neutral</option>
+          </select></label
+        >
+        <label
+          >Action<select [(ngModel)]="action" name="action">
+            <option value="BUY">Buy</option>
+            <option value="SELL">Sell</option>
+          </select></label
+        >
+        <label
+          >Quantity / lots<input
+            type="number"
+            min="1"
+            [(ngModel)]="lots"
+            name="lots"
+        /></label>
+        <label
+          >Entry price<input
+            type="number"
+            min="0.01"
+            step="0.01"
+            [(ngModel)]="entryPrice"
+            name="entryPrice"
+            placeholder="Required"
+        /></label>
+        <label
+          >Target price<input
+            type="number"
+            min="0.01"
+            step="0.01"
+            [(ngModel)]="targetPrice"
+            name="targetPrice"
+            placeholder="Optional"
+        /></label>
+        <label
+          >Stop loss<input
+            type="number"
+            min="0.01"
+            step="0.01"
+            [(ngModel)]="stopLoss"
+            name="stopLoss"
+            placeholder="Optional"
+        /></label>
+        <label
+          >Time horizon<input
+            [(ngModel)]="timeHorizon"
+            name="timeHorizon"
+            placeholder="Intraday"
+        /></label>
+        <label class="wide"
+          >Rationale<textarea
+            rows="3"
+            [(ngModel)]="rationale"
+            name="rationale"
+            placeholder="Why this setup is actionable"
+          ></textarea>
+        </label>
+        <div class="wide create-actions">
+          <span>New calls enter the pending queue. Approve to publish.</span
+          ><button
+            class="primary"
+            (click)="createCall()"
+            [disabled]="
+              busy() || !selectedInstrument || !strategy.trim() || !entryPrice
+            "
+          >
+            Create RA call <span>↗</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel queue-panel">
+      <div class="panel-heading">
+        <div>
+          <span class="eyebrow">REVIEW & PUBLISH</span>
+          <h3>Call queue</h3>
+        </div>
+        <button class="secondary refresh-research-button" (click)="refreshResearch()" [disabled]="busy()">
+          {{ busy() ? 'Refreshing…' : 'Refresh scanner & algo' }}
+        </button>
+        <button
+          class="icon-button"
+          aria-label="Reload calls"
+          (click)="loadCalls()"
+          [disabled]="busy()"
+        >
+          ↻
+        </button>
+      </div>
+      @if (lastRefresh(); as refresh) {
+        @if (refresh.at || refresh.skipped) {
+          <div class="refresh-summary">
+            @if (refresh.skipped) {
+              Latest refresh: {{ refresh.skipped }}
+            } @else {
+              Latest refresh · {{ refresh.scanners_refreshed ?? 0 }} scanners · {{ refresh.algos_run ?? 0 }} algos · {{ refresh.algos_using_stale_snapshot ?? 0 }} stale
+            }
+          </div>
+        }
+      }
+      <div class="queue-filters">
+        <button
+          [class.selected]="callFilter === 'pending'"
+          (click)="callFilter = 'pending'; loadCalls()"
+        >
+          Pending</button
+        ><button
+          [class.selected]="callFilter === 'approved'"
+          (click)="callFilter = 'approved'; loadCalls()"
+        >
+          Approved</button
+        ><button
+          [class.selected]="callFilter === 'rejected'"
+          (click)="callFilter = 'rejected'; loadCalls()"
+        >
+          Rejected
+        </button>
+      </div>
+      <div class="call-list">
+        @for (call of calls(); track call.id) {
+          <article class="call-card">
+            <div class="call-card-top">
+              <div>
+                <span class="segment-tag"
+                  >{{ call.source }} · {{ call.approval_status }}</span
+                >
+                <h4>{{ call.symbol }}</h4>
+              </div>
+              <span class="call-date">{{
+                formatDate(call.recommended_at)
+              }}</span>
+            </div>
+            <div class="call-summary">
+              <strong>{{ call.strategy }}</strong
+              ><span>{{ call.sentiment }} · {{ call.legs.length }} leg(s)</span>
+            </div>
+            <div class="leg-summary">
+              @for (leg of call.legs; track leg.instrument_id) {
+                <div>
+                  <span>{{ leg.action }} · {{ leg.instrument_type }}</span
+                  ><strong>Entry {{ leg.entry_price }}</strong
+                  ><small
+                    >Target {{ leg.target_price ?? "—" }} · Stop
+                    {{ leg.stop_loss ?? "—" }}</small
+                  >
+                </div>
+              }
+            </div>
+            @if (call.rationale) {
+              <p class="call-rationale">{{ call.rationale }}</p>
+            }
+            @if (call.approval_status === "pending") {
+              <div class="review-actions">
+                <button
+                  class="reject-button"
+                  (click)="reject(call)"
+                  [disabled]="busy()"
+                >
+                  Reject</button
+                ><button
+                  class="approve-button"
+                  (click)="approve(call)"
+                  [disabled]="busy()"
+                >
+                  Approve & publish <span>↗</span>
+                </button>
+              </div>
+            }
+          </article>
+        } @empty {
+          <div class="empty-inline">No {{ callFilter }} calls.</div>
+        }
+      </div>
+    </section>
+  </div>
+}

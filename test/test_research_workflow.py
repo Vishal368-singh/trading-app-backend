@@ -9,6 +9,7 @@ from app.modules.algo.models import Algo
 from app.modules.ra.instruments.call_service import CallService
 from app.modules.algo.service import AlgoService
 from app.modules.ra.engine import service as engine_service_module
+from app.modules.ra.engine import admin_router as admin_router_module
 from app.modules.ra.engine.service import RAEngine
 from app.modules.scanner.models import Scanner
 from app.modules.scanner.models import ScannerRun
@@ -123,7 +124,7 @@ def test_system_algo_records_only_fresh_ra_call_signals():
     now = datetime.now(timezone.utc)
     call_id = uuid4()
     ra_call = SimpleNamespace(
-        id=call_id, symbol="RELIANCE", status="live", approval_status="approved",
+        id=call_id, symbol="RELIANCE", source="engine", status="live", approval_status="approved",
         recommended_at=now, price_updated_at=now,
         legs=[SimpleNamespace(action="SELL", lots=1)],
     )
@@ -171,6 +172,83 @@ def test_system_algo_records_only_fresh_ra_call_signals():
         assert run.signals[0]["source_data_stale"] is False
 
     asyncio.run(check())
+
+
+def test_system_algo_links_five_fresh_admin_ra_calls_from_scanner_refresh():
+    now = datetime.now(timezone.utc)
+    symbols = ["RELIANCE", "TCS", "INFY", "HDFCBANK", "ICICIBANK"]
+    calls = [SimpleNamespace(
+        id=uuid4(), symbol=symbol, source="admin", status="live",
+        approval_status="pending", recommended_at=now, price_updated_at=now,
+        legs=[SimpleNamespace(action="BUY", lots=1)],
+    ) for symbol in symbols]
+
+    class FakeScalars:
+        def all(self):
+            return calls
+
+    class FakeDB:
+        def __init__(self):
+            self.row = None
+
+        async def scalars(self, _statement):
+            return FakeScalars()
+
+        def add(self, row):
+            self.row = row
+
+        async def commit(self):
+            pass
+
+        async def refresh(self, _row):
+            pass
+
+    async def check():
+        db = FakeDB()
+        algo = SimpleNamespace(
+            id=uuid4(), scanner_id=uuid4(), is_system_managed=True, config={},
+        )
+        # Represents a successful refreshed scanner snapshot containing those symbols.
+        scan = SimpleNamespace(
+            id=uuid4(), scanner_id=algo.scanner_id, created_at=now,
+            results=[{
+                "segment": "EQUITY", "symbol": symbol,
+                "last_traded_price": "100", "instrument_id": str(uuid4()),
+            } for symbol in symbols],
+        )
+        run = await AlgoService(db).run_from_scan(algo, scan)
+        assert run.signal_count == 5
+        assert {signal["ra_source"] for signal in run.signals} == {"admin"}
+        assert {signal["ra_call_id"] for signal in run.signals} == {
+            str(call.id) for call in calls
+        }
+
+    asyncio.run(check())
+
+
+def test_admin_create_refreshes_scanners_and_algos(monkeypatch):
+    calls = []
+
+    class FakeEngine:
+        async def run_scanner_algo_cycle(self, *, run_scanners, run_algos, force_algos=False):
+            calls.append((run_scanners, run_algos, force_algos))
+            return {
+                "scanners_refreshed": 2,
+                "algos_run": 2,
+                "algos_failed": 0,
+                "errors": [],
+            }
+
+    monkeypatch.setattr(admin_router_module, "get_engine", lambda: FakeEngine())
+
+    async def check():
+        await admin_router_module._refresh_after_admin_call(uuid4())
+        response = await admin_router_module.refresh_scanners_and_algos("admin")
+        assert response["scanners_refreshed"] == 2
+        assert response["algos_run"] == 2
+
+    asyncio.run(check())
+    assert calls == [(True, True, True), (True, True, True)]
 
 
 def test_system_templates_bootstrap_three_segments_idempotently(monkeypatch):

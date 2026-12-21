@@ -1,0 +1,195 @@
+<section class="section-heading">
+  <div>
+    <div class="eyebrow">REVENUE & ACCESS</div>
+    <h2>Subscription management</h2>
+    <p>Manage plan availability, pricing, and user access.</p>
+  </div>
+  <span class="count-pill">{{ plans().length }} plans</span>
+</section>
+
+@if (error()) {
+  <div class="toast error-toast">
+    <strong>Request failed</strong><span>{{ error() }}</span
+    ><button (click)="error.set('')">×</button>
+  </div>
+}
+@if (notice()) {
+  <div class="toast success-toast">
+    <span class="toast-check">✓</span><span>{{ notice() }}</span
+    ><button (click)="notice.set('')">×</button>
+  </div>
+}
+@if (!connected) {
+  <div class="empty-state">
+    <span class="empty-symbol">⌁</span>
+    <h3>Connect to load subscriptions</h3>
+    <p>Provide the admin key above to view plans and customer access.</p>
+  </div>
+} @else {
+  <section class="panel">
+    <div class="panel-heading">
+      <div>
+        <span class="eyebrow">CATALOG</span>
+        <h3>Subscription plans</h3>
+      </div>
+      <span class="subtle">Edits are saved per plan</span>
+    </div>
+    <div class="plan-grid">
+      @for (plan of plans(); track plan.id) {
+        <article class="plan-card">
+          <div class="plan-card-header">
+            <span class="segment-tag">{{ plan.segment }} · {{ plan.billing_period }}</span>
+            <div class="plan-status-actions">
+              <span [class]="'plan-state ' + (plan.is_active ? 'active' : 'paused')">{{ plan.is_active ? 'Active' : 'Inactive' }}</span>
+              <button [class]="'plan-toggle-button ' + (plan.is_active ? 'deactivate' : 'activate')" (click)="togglePlan(plan)" [disabled]="busy()">{{ plan.is_active ? 'Deactivate' : 'Activate' }}</button>
+            </div>
+          </div>
+          @if (editingPlanId() === plan.id && planDraft(); as draft) {
+            <div class="plan-edit-form">
+              <label>Plan name<input [(ngModel)]="draft.name" [name]="'draft-name-' + plan.id"></label>
+              <div class="plan-edit-row">
+                <label>Sale price ({{ plan.currency }})<input type="number" min="0" step="0.01" [(ngModel)]="draft.price" [name]="'draft-price-' + plan.id"></label>
+                <label>List price ({{ plan.currency }})<input type="number" min="0" step="0.01" [(ngModel)]="draft.list_price" [name]="'draft-list-price-' + plan.id"></label>
+              </div>
+              <div class="plan-edit-row">
+                <label>Duration in days<input type="number" min="1" max="3660" step="1" [(ngModel)]="draft.duration_days" [name]="'draft-duration-' + plan.id"></label>
+                <label>Discount percent<input type="number" min="0" max="100" step="1" [(ngModel)]="draft.discount_percent" [name]="'draft-discount-' + plan.id"></label>
+              </div>
+              <label>Description<textarea rows="2" maxlength="500" [(ngModel)]="draft.description" [name]="'draft-description-' + plan.id"></textarea></label>
+              <div class="plan-options">
+                <label class="plan-option"><input type="checkbox" [(ngModel)]="draft.is_active" [name]="'draft-active-' + plan.id"> Available for checkout</label>
+                <label class="plan-option"><input type="checkbox" [(ngModel)]="draft.is_best_selling" [name]="'draft-best-' + plan.id"> Highlight plan</label>
+              </div>
+              <div class="plan-edit-actions">
+                <button class="secondary" (click)="cancelEditing()" [disabled]="busy()">Cancel</button>
+                <button class="primary" (click)="savePlan(plan)" [disabled]="busy()">{{ busy() ? 'Saving…' : 'Save changes' }}</button>
+              </div>
+            </div>
+          } @else {
+            <div class="plan-card-title"><h4>{{ plan.name }}</h4><span class="plan-type">{{ plan.plan_type }}</span></div>
+            <div class="plan-price-display"><span class="currency">{{ plan.currency }}</span><strong>{{ plan.price ?? 'Unpriced' }}</strong><span class="period">/ {{ plan.billing_period }}</span></div>
+            <div class="plan-facts"><span>{{ plan.duration_days }} days</span><span>List {{ plan.list_price ?? '—' }}</span><span>{{ plan.discount_percent }}% discount</span></div>
+            @if (plan.description) { <p class="plan-description">{{ plan.description }}</p> }
+            @if (plan.is_best_selling) { <span class="best-selling-tag">Featured plan</span> }
+            <button class="secondary full edit-plan-button" (click)="startEditing(plan)">Edit plan <span aria-hidden="true">↗</span></button>
+          }
+        </article>
+      } @empty {
+        <div class="empty-inline">No subscription plans are configured.</div>
+      }
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-heading">
+      <div>
+        <span class="eyebrow">CUSTOMER ACCESS</span>
+        <h3>Grant a subscription</h3>
+      </div>
+      <span class="subtle">Manual grants are recorded in the audit trail</span>
+    </div>
+    <div class="grant-grid">
+      <label
+        >User UUID<input
+          [(ngModel)]="grantUserId"
+          name="grantUserId"
+          placeholder="User ID from account record"
+      /></label>
+      <label
+        >Plan<select [(ngModel)]="grantPlanId" name="grantPlanId">
+          <option value="">Choose a plan</option>
+          @for (plan of plans(); track plan.id) {
+            @if (plan.is_active) {
+              <option [value]="plan.id">
+                {{ plan.segment }} · {{ plan.name }} ({{ plan.currency }}
+                {{ plan.price }})
+              </option>
+            }
+          }
+        </select></label
+      >
+      <label
+        >Payment reference <span class="optional">optional</span
+        ><input
+          [(ngModel)]="grantReference"
+          name="grantReference"
+          placeholder="Receipt or internal reference"
+      /></label>
+      <button
+        class="primary grant-button"
+        [disabled]="busy() || !grantUserId.trim() || !grantPlanId"
+        (click)="grantSubscription()"
+      >
+        Grant access <span>↗</span>
+      </button>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-heading">
+      <div>
+        <span class="eyebrow">SUBSCRIPTION RECORDS</span>
+        <h3>User access</h3>
+      </div>
+      <form class="filter-form" (ngSubmit)="searchSubscriptions()">
+        <input
+          [(ngModel)]="userFilter"
+          name="userFilter"
+          placeholder="Filter by user UUID"
+        /><button class="secondary" [disabled]="busy()">Search</button>
+      </form>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>User</th>
+            <th>Plan</th>
+            <th>Status</th>
+            <th>Dates</th>
+            <th>Reference</th>
+            <th>Access control</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of subscriptions(); track row.id) {
+            <tr>
+              <td>
+                <span class="mono">{{ row.user_id }}</span>
+              </td>
+              <td>
+                <strong>{{ row.plan.name }}</strong
+                ><small
+                  >{{ row.plan.segment }} · {{ row.plan.billing_period }}</small
+                >
+              </td>
+              <td>
+                <span [class]="'state ' + row.status">{{ accessLabel(row.status) }}</span>
+              </td>
+              <td>
+                {{ formatDate(row.starts_at)
+                }}<small>to {{ formatDate(row.expires_at) }}</small>
+              </td>
+              <td>{{ row.payment_reference || "—" }}</td>
+              <td>
+                @if (row.status === 'active') {
+                  <button class="access-toggle deactivate" (click)="toggleSubscription(row)" [disabled]="busy()">Deactivate</button>
+                } @else if (row.status === 'cancelled' && canReactivate(row)) {
+                  <button class="access-toggle activate" (click)="toggleSubscription(row)" [disabled]="busy()">Activate</button>
+                } @else if (row.status === 'pending') {
+                  <button class="access-toggle activate" (click)="changeSubscription(row, 'active')" [disabled]="busy()">Activate</button>
+                } @else {
+                  <span class="subtle">Expired · grant a new plan</span>
+                }
+              </td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="6" class="empty-table">No subscriptions found.</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+}

@@ -1,0 +1,39 @@
+<section class="welcome-row">
+  <div><div class="eyebrow">PLATFORM PULSE</div><h2>Good day, Admin</h2><p>Your trading operations at a glance. Review activity and jump into controls.</p></div>
+  <button class="refresh-action" (click)="refreshResearch()" [disabled]="loading()"><span class="refresh-icon">↻</span>{{ loading() ? 'Refreshing…' : 'Refresh scanners & algos' }}</button>
+</section>
+
+@if (error()) { <div class="dashboard-error"><strong>Some dashboard data could not be loaded.</strong><span>{{ error() }}</span><button (click)="load()">Retry</button></div> }
+
+<section class="metric-grid" aria-label="Platform summary">
+  <article class="metric-card"><div class="metric-label">RA CALLS <span class="metric-icon green">↗</span></div><strong>{{ calls().length }}</strong><div class="metric-foot"><span>{{ countApproval('pending') }} pending review</span><button (click)="navigate.emit('calls')">Open queue <b>→</b></button></div></article>
+  <article class="metric-card"><div class="metric-label">LIVE SUBSCRIPTIONS <span class="metric-icon blue">◉</span></div><strong>{{ activeSubscriptions }}</strong><div class="metric-foot"><span>{{ activePlans }} active plans</span><button (click)="navigate.emit('subscriptions')">Manage <b>→</b></button></div></article>
+  <article class="metric-card"><div class="metric-label">SCANNERS <span class="metric-icon amber">⌕</span></div><strong>{{ scanner()?.scanners_refreshed ?? '—' }}</strong><div class="metric-foot"><span>{{ scannerState }}</span><span class="live-dot" [class.warn]="scanner()?.errors?.length"></span></div></article>
+  <article class="metric-card"><div class="metric-label">ALGO RUNS <span class="metric-icon violet">⌁</span></div><strong>{{ scanner()?.algos_run ?? '—' }}</strong><div class="metric-foot"><span>{{ scanner()?.algos_failed || 0 }} errors in latest run</span><span class="live-dot" [class.warn]="(scanner()?.algos_failed || 0) > 0"></span></div></article>
+</section>
+
+<section class="dashboard-grid">
+  <article class="surface activity-panel">
+    <div class="surface-heading"><div><span class="eyebrow">ACTIVITY</span><h3>RA calls this week</h3></div><span class="period-tag">LAST 7 DAYS</span></div>
+    <div class="chart-total"><strong>{{ calls().length }}</strong><span>calls in review and history</span></div>
+    <div class="bar-chart" role="img" aria-label="RA call activity over the past seven days">
+      @for (day of chart(); track day.label) { <div class="bar-column"><span class="bar-count">{{ day.count || '' }}</span><div class="bar-track"><div class="bar-fill" [style.height.%]="day.height"></div></div><span class="bar-label">{{ day.label }}</span></div> }
+    </div>
+    <div class="chart-legend"><span><i></i> Calls created</span><span>{{ countApproval('pending') }} waiting for review</span></div>
+  </article>
+
+  <article class="surface controls-panel">
+    <div class="surface-heading"><div><span class="eyebrow">QUICK CONTROL</span><h3>Market workspaces</h3></div><span class="shield">ADMIN</span></div>
+    <button class="workspace-row" (click)="navigate.emit('calls')"><span class="workspace-icon equity">EQ</span><span class="workspace-copy"><strong>Equity</strong><small>{{ countSegment('EQUITY') }} RA calls · view equity queue</small></span><span class="row-arrow">↗</span></button>
+    <button class="workspace-row" (click)="navigate.emit('calls')"><span class="workspace-icon futures">F&amp;O</span><span class="workspace-copy"><strong>Futures &amp; options</strong><small>{{ countSegment('FO') }} RA calls · view derivatives queue</small></span><span class="row-arrow">↗</span></button>
+    <button class="workspace-row" (click)="navigate.emit('calls')"><span class="workspace-icon commodity">CM</span><span class="workspace-copy"><strong>Commodity</strong><small>{{ countSegment('COMMODITY') }} RA calls · view commodity queue</small></span><span class="row-arrow">↗</span></button>
+    <button class="workspace-row" (click)="refreshResearch()"><span class="workspace-icon scanner-icon">⌕</span><span class="workspace-copy"><strong>Scanner &amp; algo</strong><small>Run scanners and evaluate eligible calls</small></span><span class="row-arrow">↻</span></button>
+  </article>
+</section>
+
+<section class="bottom-grid">
+  <article class="surface status-panel"><div class="surface-heading"><div><span class="eyebrow">SYSTEM STATUS</span><h3>Research engine</h3></div><span class="status-badge" [class.attention]="scanner()?.errors?.length"><i></i>{{ scannerState }}</span></div><div class="status-details"><div><span>Last refresh</span><strong>{{ refreshTime }}</strong></div><div><span>Scanner attempts</span><strong>{{ scanner()?.scanner_attempts ?? '—' }}</strong></div><div><span>Algos evaluated</span><strong>{{ scanner()?.algos_run ?? '—' }}</strong></div><div><span>Stale snapshots</span><strong>{{ scanner()?.algos_using_stale_snapshot ?? 0 }}</strong></div></div>@if (scanner()?.errors?.length) { <p class="status-note">{{ scanner()?.errors?.[0] }}</p> }</article>
+  <article class="surface review-panel"><div class="surface-heading"><div><span class="eyebrow">NEEDS ATTENTION</span><h3>Admin review</h3></div><span class="review-count">{{ countApproval('pending') }}</span></div><p>Calls are held for review before they enter the approved feed.</p><button class="review-link" (click)="navigate.emit('calls')">Review pending calls <span>→</span></button></article>
+</section>
+
+<div class="data-note"><span class="note-mark">i</span><span>Dashboard figures reflect RA call and scanner/algo API data. Live exchange prices are not shown here.</span></div>

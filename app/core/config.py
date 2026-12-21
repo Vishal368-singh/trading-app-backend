@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     API_V1_PREFIX: str = "/api/v1"
     SERVER_HOST: str = "0.0.0.0"
     PORT: int = 8000
+    CORS_ALLOW_ORIGINS: str = "http://localhost:4200"
 
     DATABASE_URL: str
     DB_POOL_SIZE: int = 10

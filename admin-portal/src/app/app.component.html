@@ -1,0 +1,51 @@
+<div class="shell">
+  <aside class="rail">
+    <div class="brand-mark">N</div>
+    <span class="rail-caption">CONTROL<br>ROOM</span>
+    <div class="rail-bottom"><span class="rail-dot"></span><span>API</span></div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div><div class="eyebrow">TRADING PLATFORM / ADMINISTRATION</div><h1>Operations console</h1></div>
+      <div class="connection">
+        <span class="status-dot" [class.online]="connected()"></span>
+        <span>{{ connected() ? 'Connected' : 'Key required' }}</span>
+        @if (connected()) {
+          <button class="quiet-button" (click)="refresh()" [disabled]="busy()">Refresh</button>
+          <button class="quiet-button" (click)="disconnect()">Disconnect</button>
+        }
+      </div>
+    </header>
+
+    @if (!connected()) {
+      <section class="access-card">
+        <div class="access-icon">↗</div>
+        <div class="access-copy"><h2>Connect to admin APIs</h2><p>The key stays in this browser tab and is sent in the <code>X-Admin-Key</code> header.</p></div>
+        <form class="key-form" (ngSubmit)="connect()">
+          <input aria-label="RA admin API key" type="password" name="adminKey" [(ngModel)]="adminKeyInput" placeholder="Enter admin API key" autocomplete="current-password">
+          <button class="primary" [disabled]="busy()">{{ busy() ? 'Connecting…' : 'Connect' }}</button>
+        </form>
+      </section>
+    }
+
+    @if (error()) { <div class="toast error-toast"><strong>Request failed</strong><span>{{ error() }}</span><button (click)="error.set('')">×</button></div> }
+    @if (notice()) { <div class="toast success-toast"><span class="toast-check">✓</span><span>{{ notice() }}</span><button (click)="notice.set('')">×</button></div> }
+
+    <nav class="tabs" aria-label="Admin sections">
+      <button [class.active]="activeTab() === 'home'" (click)="activeTab.set('home')"><span class="tab-index">00</span><span>Overview</span></button>
+      <button [class.active]="activeTab() === 'subscriptions'" (click)="activeTab.set('subscriptions')"><span class="tab-index">01</span><span>Subscription management</span></button>
+      <button [class.active]="activeTab() === 'calls'" (click)="activeTab.set('calls')"><span class="tab-index">02</span><span>RA call management</span></button>
+    </nav>
+
+    @if (activeTab() === 'home') {
+      <admin-dashboard [connected]="connected()" [refreshVersion]="refreshVersion()" (navigate)="activeTab.set($event)" />
+    } @else if (activeTab() === 'subscriptions') {
+      <admin-subscription-management [connected]="connected()" [refreshVersion]="refreshVersion()" />
+    } @else {
+      <admin-ra-call-management [connected]="connected()" [refreshVersion]="refreshVersion()" />
+    }
+
+    <footer><span>NORTHSTAR / ADMIN OPERATIONS</span><span>API <code>{{ api.apiBaseUrl() || 'loading config…' }}</code></span></footer>
+  </main>
+</div>

@@ -1,0 +1,35 @@
+/* RA workflow rules are kept here; shared layout and controls live in styles.css. */
+.instrument-results {
+  max-height: 220px;
+  overflow: auto;
+}
+.call-list {
+  min-height: 120px;
+}
+.queue-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.refresh-research-button {
+  white-space: nowrap;
+}
+.refresh-summary {
+  margin: -3px 0 11px;
+  padding: 8px 10px;
+  border: 1px solid #e5ece6;
+  border-radius: 7px;
+  color: #718077;
+  background: #f7faf7;
+  font-size: 10px;
+}
+@media (max-width: 560px) {
+  .queue-heading-actions {
+    align-items: flex-end;
+    flex-direction: column-reverse;
+  }
+  .refresh-research-button {
+    padding: 7px 9px;
+    font-size: 10px;
+  }
+}

@@ -163,15 +163,28 @@ class RAEngine:
         self._backfill_task = asyncio.create_task(job(), name="ra-backfill")
         return True
 
-    async def run_scanner_algo_cycle(self, *, run_scanners: bool, run_algos: bool):
+    async def run_scanner_algo_cycle(
+        self,
+        *,
+        run_scanners: bool,
+        run_algos: bool,
+        force_algos: bool = False,
+    ):
         if self._scanner_algo_lock.locked():
             return {"skipped": "a scanner/algo cycle is already running"}
         async with self._scanner_algo_lock:
             return await self._run_scanner_algo_cycle(
                 run_scanners=run_scanners, run_algos=run_algos,
+                force_algos=force_algos,
             )
 
-    async def _run_scanner_algo_cycle(self, *, run_scanners: bool, run_algos: bool):
+    async def _run_scanner_algo_cycle(
+        self,
+        *,
+        run_scanners: bool,
+        run_algos: bool,
+        force_algos: bool = False,
+    ):
         cfg = get_engine_settings()
         started_at = datetime.now(IST)
         open_segments = {
@@ -333,7 +346,10 @@ class RAEngine:
                             + (f"; refresh failed: {refresh_error}" if refresh_error else "")
                         )
                     else:
-                        if self._last_algo_snapshot.get(algo_id) == scanner_run.id:
+                        if (
+                            not force_algos
+                            and self._last_algo_snapshot.get(algo_id) == scanner_run.id
+                        ):
                             continue
                         await service.run_from_scan(algo, scanner_run, stale=stale)
                         self._last_algo_snapshot[algo_id] = scanner_run.id

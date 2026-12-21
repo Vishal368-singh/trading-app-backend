@@ -1,25 +1,51 @@
 """Admin: review, approve/reject, edit, exit, and backfill RA calls."""
+import logging
+from datetime import datetime, timezone
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
 from app.modules.ra.engine.admin_auth import require_admin
 from app.modules.ra.engine.admin_schemas import (
-    CallUpdate, ExitBody, RejectBody,
+    CallUpdate, CreateRARequest, ExitBody, RejectBody,
 )
 from app.modules.ra.engine.service import get_engine
 from app.modules.ra.instruments.call_models import Call
+from app.modules.ra.instruments.models import Instrument
 from app.modules.ra.instruments.call_schemas import (
     AdminCallListResponse, AdminCallResponse,
 )
 from app.modules.ra.instruments.call_service import (
-    CallService, CallStateError, CallValidationError, to_response,
+    CallService, CallStateError, CallValidationError, to_response, validate_levels,
 )
+from app.modules.ra.engine.logging_setup import audit
 
 router = APIRouter(prefix="/ra/admin", tags=["RA Admin"])
+log = logging.getLogger(__name__)
+
+
+async def _refresh_after_admin_call(call_id: UUID) -> None:
+    """Refresh scanner snapshots and system algos without delaying the create response."""
+    try:
+        result = await get_engine().run_scanner_algo_cycle(
+            run_scanners=True,
+            run_algos=True,
+            force_algos=True,
+        )
+        audit(
+            "admin_call_scanner_algo_refresh",
+            call_id=call_id,
+            scanners_refreshed=result.get("scanners_refreshed", 0),
+            algos_run=result.get("algos_run", 0),
+            algos_failed=result.get("algos_failed", 0),
+            errors=len(result.get("errors", [])),
+        )
+    except Exception:
+        log.exception("Scanner/algo refresh after admin call failed: call_id=%s", call_id)
 
 
 def _admin(call: Call | None) -> dict:
@@ -61,6 +87,71 @@ async def list_calls(
 @router.get("/calls/{call_id}", response_model=AdminCallResponse)
 async def get_call(call_id: UUID, _: str = Depends(require_admin), db: AsyncSession = Depends(get_db)):
     return _admin(await CallService(db).load(call_id))
+
+
+@router.post("/create_ra", response_model=AdminCallResponse, status_code=201)
+async def create_ra(
+    body: CreateRARequest,
+    background_tasks: BackgroundTasks,
+    admin: str = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Create a manual RA call. It enters the existing approval queue as pending."""
+    instrument_ids = {leg.instrument_id for leg in body.legs}
+    instruments = (await db.scalars(
+        select(Instrument).where(Instrument.id.in_(instrument_ids), Instrument.is_active.is_(True))
+    )).all()
+    by_id = {instrument.id: instrument for instrument in instruments}
+    if len(by_id) != len(instrument_ids):
+        raise HTTPException(422, "Every leg must reference an active instrument.")
+    if any(instrument.segment != body.segment for instrument in instruments):
+        raise HTTPException(422, "All instruments must belong to the requested segment.")
+
+    legs = []
+    for leg in body.legs:
+        problem = validate_levels(
+            leg.action, leg.entry_price, leg.target_price, leg.stop_loss
+        )
+        if problem:
+            raise HTTPException(422, problem)
+        legs.append({**leg.model_dump(), "current_price": leg.entry_price})
+
+    now = datetime.now(timezone.utc)
+    service = CallService(db)
+    call = await service.create_call(
+        segment=body.segment,
+        strategy=body.strategy,
+        sentiment=body.sentiment,
+        status="live",
+        approval_status="pending",
+        source="admin",
+        symbol=body.symbol.strip().upper(),
+        logo_url=body.logo_url,
+        time_horizon=body.time_horizon,
+        rationale=body.rationale,
+        recommended_at=now,
+        price_updated_at=now,
+        legs=legs,
+    )
+    # Keep creator identity in the audit event; reviewed_by stays reserved for approval.
+    audit("admin_call_submitted", call_id=call.id, by=admin)
+    background_tasks.add_task(_refresh_after_admin_call, call.id)
+    return _admin(await service.load(call.id))
+
+
+@router.post("/scanner-algo/refresh")
+async def refresh_scanners_and_algos(_: str = Depends(require_admin)):
+    """Run active scanners, then record matching fresh RA calls in system algos."""
+    return await get_engine().run_scanner_algo_cycle(
+        run_scanners=True,
+        run_algos=True,
+        force_algos=True,
+    )
+
+
+@router.get("/scanner-algo/status")
+async def scanner_algo_refresh_status(_: str = Depends(require_admin)):
+    return get_engine().last.get("scanner_algo") or {"state": "never_run"}
 
 
 # ---------------- approve / reject / edit / exit ----------------

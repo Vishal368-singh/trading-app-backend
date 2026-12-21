@@ -1,5 +1,6 @@
 from typing import Literal
 from uuid import UUID
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,10 +10,12 @@ from app.modules.subscriptions.dependencies import require_segment_access
 from app.modules.ra.instruments.call_schemas import CallListResponse
 from app.modules.ra.instruments.call_service import CallService
 from app.modules.ra.instruments.schemas import (
+    InstrumentListResponse,
     InstrumentResponse,
     InstrumentSummaryResponse,
 )
 from app.modules.ra.instruments.service import InstrumentMasterService
+from app.modules.ra.engine.admin_auth import require_admin
 
 router = APIRouter(
     prefix="/instruments",
@@ -102,6 +105,35 @@ async def get_commodity_calls(
     db: AsyncSession = Depends(get_db),
 ):
     return await _list_calls("COMMODITY", filters, db, include_live)
+
+
+@router.get("/search", response_model=InstrumentListResponse)
+async def search_instruments(
+    segment: Literal["EQUITY", "FO", "COMMODITY"],
+    search: str | None = Query(None, min_length=1, max_length=100),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    exchange: str | None = Query(None, min_length=1, max_length=20),
+    instrument_type: str | None = Query(None, min_length=1, max_length=30),
+    underlying_symbol: str | None = Query(None, min_length=1, max_length=100),
+    expiry_date: date | None = None,
+    option_type: Literal["CE", "PE"] | None = None,
+    _: str = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Search active instruments so an admin UI can submit their IDs in a call."""
+    result = await InstrumentMasterService(db).get_instruments(
+        segment=segment,
+        page=page,
+        page_size=page_size,
+        exchange=exchange,
+        instrument_type=instrument_type,
+        search=search,
+        underlying_symbol=underlying_symbol,
+        expiry_date=expiry_date,
+        option_type=option_type,
+    )
+    return {"success": True, **result}
 
 
 # =========================
