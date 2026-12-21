@@ -1,0 +1,35 @@
+{
+  "EQUITY": {
+    "AXISBANK": "equity/AXISBANK.svg",
+    "HDFCBANK": "equity/HDFCBANK.svg",
+    "HINDUNILVR": "equity/HINDUNILVR.svg",
+    "ICICIBANK": "equity/ICICIBANK.svg",
+    "INFY": "equity/INFY.svg",
+    "ITC": "equity/ITC.svg",
+    "KOTAKBANK": "equity/KOTAKBANK.svg",
+    "LT": "equity/LT.svg",
+    "RELIANCE": "equity/RELIANCE.svg",
+    "SBIN": "equity/SBIN.svg",
+    "TCS": "equity/TCS.svg"
+  },
+  "FO": {
+    "AXISBANK": "equity/AXISBANK.svg",
+    "BANKNIFTY": "equity/BANKNIFTY.svg",
+    "FINNIFTY": "equity/FINNIFTY.svg",
+    "HDFCBANK": "equity/HDFCBANK.svg",
+    "ICICIBANK": "equity/ICICIBANK.svg",
+    "INFY": "equity/INFY.svg",
+    "MIDCPNIFTY": "equity/MIDCPNIFTY.svg",
+    "NIFTY": "equity/NIFTY.svg",
+    "SBIN": "equity/SBIN.svg",
+    "TATASTEEL": "equity/TATASTEEL.svg",
+    "TCS": "equity/TCS.svg"
+  },
+  "COMMODITY": {
+    "COPPER": "commodity/COPPER.svg",
+    "CRUDEOIL": "commodity/CRUDEOIL.svg",
+    "GOLD": "commodity/GOLD.svg",
+    "NATURALGAS": "commodity/NATURALGAS.svg",
+    "SILVER": "commodity/SILVER.svg"
+  }
+}

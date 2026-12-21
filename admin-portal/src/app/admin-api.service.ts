@@ -16,7 +16,7 @@ export interface Subscription {
 export interface Instrument {
   id: string; symbol: string; trading_symbol: string; name: string | null; segment: Segment;
   exchange: string; instrument_type: string; lot_size: number; expiry_date: string | null;
-  strike_price: string | null; option_type: string | null; underlying_symbol: string | null;
+  strike_price: string | null; option_type: string | null; underlying_symbol: string | null; logo_url: string | null;
 }
 export interface CallLeg {
   instrument_id: string; action: 'BUY' | 'SELL'; lots: number; entry_price: number;
@@ -85,7 +85,7 @@ export class AdminApi {
     const params = new HttpParams().set('approval_status', approvalStatus).set('page_size', 100);
     return firstValueFrom(this.http.get<{ data: RACall[]; total: number }>(this.url('/ra/admin/calls'), { headers: this.headers(), params }));
   }
-  createCall(body: { segment: Segment; strategy: string; sentiment: string; symbol: string; time_horizon: string; rationale: string; legs: CallLeg[] }): Promise<RACall> {
+  createCall(body: { segment: Segment; strategy: string; sentiment: string; symbol: string; logo_url?: string | null; time_horizon: string; rationale: string; legs: CallLeg[] }): Promise<RACall> {
     return firstValueFrom(this.http.post<RACall>(this.url('/ra/admin/create_ra'), body, { headers: this.headers() }));
   }
   approveCall(id: string): Promise<RACall> {

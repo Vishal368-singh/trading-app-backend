@@ -9,6 +9,9 @@ class Settings(BaseSettings):
     API_V1_PREFIX: str = "/api/v1"
     SERVER_HOST: str = "0.0.0.0"
     PORT: int = 8000
+    # Optional public API origin for image links behind a reverse proxy.
+    # When blank, API responses use the host of the current request.
+    PUBLIC_BASE_URL: str = ""
     CORS_ALLOW_ORIGINS: str = "http://localhost:4200"
 
     DATABASE_URL: str

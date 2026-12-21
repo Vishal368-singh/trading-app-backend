@@ -7,6 +7,13 @@ from contextlib import asynccontextmanager
 
 from app.modules.algo.models import Algo
 from app.modules.ra.instruments.call_service import CallService
+from app.modules.ra.instruments.call_service import to_response
+from app.modules.ra.instruments.models import Instrument
+from app.modules.ra.instruments.logos import (
+    bind_request_origin,
+    logo_url_for,
+    reset_request_origin,
+)
 from app.modules.algo.service import AlgoService
 from app.modules.ra.engine import service as engine_service_module
 from app.modules.ra.engine import admin_router as admin_router_module
@@ -118,6 +125,72 @@ def test_call_edit_updates_call_fields_and_leg_prices():
         assert db.commits == 1
 
     asyncio.run(check())
+
+
+def test_call_response_falls_back_to_instrument_logo_url():
+    instrument = SimpleNamespace(
+        logo_url="https://assets.example.test/RELIANCE.png",
+        instrument_type="EQ", lot_size=1, expiry_date=None, strike_price=None, option_type=None,
+    )
+    call = SimpleNamespace(
+        id=uuid4(), status="live", pnl=None, return_pct=None, legs=[SimpleNamespace(
+            instrument=instrument, instrument_id=uuid4(), action="BUY", lots=1, expiry_date=None,
+            strike_price=None, option_type=None, entry_price=Decimal("100"),
+            target_price=None, stop_loss=None, current_price=Decimal("100"), exit_price=None,
+        )], strategy="test", sentiment="bullish", symbol="RELIANCE", logo_url=None,
+        time_horizon=None, rationale=None, price_updated_at=None,
+        recommended_at=datetime.now(timezone.utc), exited_at=None, source="admin",
+    )
+
+    assert to_response(call)["logo_url"] == "https://assets.example.test/RELIANCE.png"
+
+
+def test_equity_and_commodity_logo_catalog_returns_absolute_urls():
+    assert logo_url_for("EQUITY", "RELIANCE") == (
+        "http://localhost:8000/static/logos/equity/RELIANCE.svg"
+    )
+    assert logo_url_for("COMMODITY", "GOLD") == (
+        "http://localhost:8000/static/logos/commodity/GOLD.svg"
+    )
+    assert logo_url_for("COMMODITY", "CRUDEOIL") == (
+        "http://localhost:8000/static/logos/commodity/CRUDEOIL.svg"
+    )
+    assert logo_url_for("EQUITY", "AXISBANK").startswith("http://localhost:8000/")
+    assert logo_url_for("COMMODITY", "COPPER").startswith("http://localhost:8000/")
+    assert logo_url_for("COMMODITY", "NATURALGAS").startswith("http://localhost:8000/")
+    assert logo_url_for("COMMODITY", "SILVER").startswith("http://localhost:8000/")
+
+
+def test_call_response_includes_catalog_logo_for_instrument():
+    instrument = Instrument(
+        segment="COMMODITY", symbol="GOLD", underlying_symbol="GOLD",
+        raw_data={}, instrument_type="FUTCOM", lot_size=1,
+        expiry_date=None, strike_price=None, option_type=None,
+    )
+    call = SimpleNamespace(
+        id=uuid4(), status="live", pnl=None, return_pct=None,
+        legs=[SimpleNamespace(
+            instrument=instrument, instrument_id=uuid4(), action="BUY", lots=1,
+            expiry_date=None, strike_price=None, option_type=None,
+            entry_price=Decimal("100"), target_price=None, stop_loss=None,
+            current_price=Decimal("100"), exit_price=None,
+        )],
+        strategy="test", sentiment="bullish", symbol="GOLD", logo_url=None,
+        time_horizon=None, rationale=None, price_updated_at=None,
+        recommended_at=datetime.now(timezone.utc), exited_at=None, source="admin",
+    )
+
+    assert to_response(call)["logo_url"] == logo_url_for("COMMODITY", "GOLD")
+
+
+def test_logo_url_uses_current_mobile_api_request_host():
+    token = bind_request_origin("https://api.example.test/")
+    try:
+        assert logo_url_for("EQUITY", "INFY") == (
+            "https://api.example.test/static/logos/equity/INFY.svg"
+        )
+    finally:
+        reset_request_origin(token)
 
 
 def test_system_algo_records_only_fresh_ra_call_signals():

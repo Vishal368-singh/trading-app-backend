@@ -106,6 +106,26 @@ def _f(value):
     return float(value) if value is not None else None
 
 
+def _logo_from_legs(legs: list[CallLeg]) -> str | None:
+    for leg in legs:
+        value = getattr(leg.instrument, "logo_url", None)
+        if isinstance(value, str) and value.startswith(("https://", "http://")):
+            return value
+    return None
+
+
+def _local_call_logo(value: str | None) -> str | None:
+    if not isinstance(value, str):
+        return None
+    from app.modules.ra.instruments.logos import public_base_url
+
+    if value.startswith("/static/logos/"):
+        return f"{public_base_url()}{value}"
+    if value.startswith(f"{public_base_url()}/static/logos/"):
+        return value
+    return None
+
+
 def to_response(call: Call, admin: bool = False) -> dict:
     if call.status == "exited" and call.pnl is not None:
         pnl, return_pct = call.pnl, call.return_pct      # frozen at exit
@@ -135,7 +155,7 @@ def to_response(call: Call, admin: bool = False) -> dict:
         "sentiment": call.sentiment,
         "status": call.status,
         "symbol": call.symbol,
-        "logo_url": call.logo_url,
+        "logo_url": _logo_from_legs(call.legs) or _local_call_logo(call.logo_url),
         "legs": legs,
         "pnl": _f(pnl),
         "return_pct": _f(return_pct),

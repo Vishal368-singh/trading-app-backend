@@ -162,3 +162,10 @@ class Instrument(Base):
         String(100),
         nullable=True,
     )
+
+    @property
+    def logo_url(self) -> str | None:
+        """Return a backend-hosted logo for the instrument's underlying symbol."""
+        from app.modules.ra.instruments.logos import logo_url_for
+
+        return logo_url_for(self.segment, self.underlying_symbol, self.symbol)

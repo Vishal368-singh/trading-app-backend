@@ -6,6 +6,8 @@ from time import perf_counter
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pathlib import Path
 from fastapi.openapi.utils import get_openapi
 from jose import JWTError
 from sqlalchemy import select
@@ -17,6 +19,7 @@ from app.api.v1.router import api_router
 from app.modules.ra.engine.logging_setup import setup_ra_logging
 from app.db.session import engine as db_engine
 from app.modules.users.models import User
+from app.modules.ra.instruments.logos import bind_request_origin, reset_request_origin
 from app.core.security import decode_token
 from uuid import UUID
 
@@ -38,6 +41,21 @@ app = FastAPI(
     debug=settings.DEBUG,
     lifespan=lifespan,
 )
+
+app.mount(
+    "/static",
+    StaticFiles(directory=Path(__file__).resolve().parent / "static"),
+    name="static",
+)
+
+
+@app.middleware("http")
+async def expose_request_origin_for_absolute_assets(request: Request, call_next):
+    token = bind_request_origin(str(request.base_url))
+    try:
+        return await call_next(request)
+    finally:
+        reset_request_origin(token)
 
 app.add_middleware(
     CORSMiddleware,

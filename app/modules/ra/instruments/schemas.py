@@ -74,6 +74,7 @@ class InstrumentResponse(BaseModel):
     strike_price: Decimal | None = None
     option_type: str | None = None
     underlying_symbol: str | None = None
+    logo_url: str | None = None
 
     is_active: bool
 

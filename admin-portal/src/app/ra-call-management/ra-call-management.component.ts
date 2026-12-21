@@ -127,6 +127,7 @@ export class RaCallManagementComponent implements OnChanges {
         strategy: this.strategy.trim(),
         sentiment: this.sentiment,
         symbol: instrument.underlying_symbol || instrument.symbol,
+        logo_url: instrument.logo_url,
         time_horizon: this.timeHorizon.trim(),
         rationale: this.rationale.trim(),
         legs: [leg],
