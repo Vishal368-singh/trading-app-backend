@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr, Field, ConfigDict
+from pydantic import BaseModel, EmailStr, Field, ConfigDict, field_validator
 from typing import Literal
 
 
@@ -16,6 +16,7 @@ class UserPreferenceCreate(BaseModel):
         default_factory=lambda: ["Cash", "Futures", "Options"]
     )
     watchlists: list[str] = Field(
+        max_length=20,
         default_factory=lambda: ["Nifty 50", "Bank Nifty"]
     )
     alerts: dict[str, bool] = Field(
@@ -25,6 +26,16 @@ class UserPreferenceCreate(BaseModel):
             "order": True,
         }
     )
+
+    @field_validator("watchlists")
+    @classmethod
+    def validate_watchlists(cls, values: list[str]) -> list[str]:
+        names = [value.strip() for value in values]
+        if any(not name or len(name) > 60 for name in names):
+            raise ValueError("Watchlist names must contain 1 to 60 characters.")
+        if len({name.casefold() for name in names}) != len(names):
+            raise ValueError("Watchlist names must be unique.")
+        return names
 
 
 class SignupRequest(BaseModel):

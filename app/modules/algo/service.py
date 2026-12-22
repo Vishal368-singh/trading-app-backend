@@ -85,7 +85,7 @@ class AlgoService:
             .where(
                 Call.segment == (scan.results[0].get("segment") if scan.results else None),
                 Call.status == "live",
-                Call.approval_status.in_(("approved", "pending")),
+                Call.approval_status == "approved",
                 Call.recommended_at >= now - timedelta(hours=24),
                 Call.price_updated_at >= now - timedelta(hours=1),
             )

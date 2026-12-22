@@ -36,14 +36,17 @@
       <button [class.active]="activeTab() === 'home'" (click)="activeTab.set('home')"><span class="tab-index">00</span><span>Overview</span></button>
       <button [class.active]="activeTab() === 'subscriptions'" (click)="activeTab.set('subscriptions')"><span class="tab-index">01</span><span>Subscription management</span></button>
       <button [class.active]="activeTab() === 'calls'" (click)="activeTab.set('calls')"><span class="tab-index">02</span><span>RA call management</span></button>
+      <button [class.active]="activeTab() === 'watchlists'" (click)="activeTab.set('watchlists')"><span class="tab-index">03</span><span>Watchlists</span></button>
     </nav>
 
     @if (activeTab() === 'home') {
       <admin-dashboard [connected]="connected()" [refreshVersion]="refreshVersion()" (navigate)="activeTab.set($event)" />
     } @else if (activeTab() === 'subscriptions') {
       <admin-subscription-management [connected]="connected()" [refreshVersion]="refreshVersion()" />
-    } @else {
+    } @else if (activeTab() === 'calls') {
       <admin-ra-call-management [connected]="connected()" [refreshVersion]="refreshVersion()" />
+    } @else {
+      <admin-watchlist-management [connected]="connected()" [refreshVersion]="refreshVersion()" />
     }
 
     <footer><span>NORTHSTAR / ADMIN OPERATIONS</span><span>API <code>{{ api.apiBaseUrl() || 'loading config…' }}</code></span></footer>

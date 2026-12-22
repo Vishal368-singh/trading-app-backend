@@ -9,6 +9,8 @@ from app.modules.subscriptions.admin_router import router as subscription_admin_
 from app.modules.scanner.router import router as scanner_router
 from app.modules.algo.router import router as algo_router
 from app.modules.home.router import router as home_router
+from app.modules.watchlists.router import router as watchlists_router
+from app.modules.watchlists.admin_router import router as watchlists_admin_router
 
 api_router = APIRouter()
 
@@ -22,3 +24,5 @@ api_router.include_router(subscription_admin_router)
 api_router.include_router(scanner_router)
 api_router.include_router(algo_router)
 api_router.include_router(home_router)
+api_router.include_router(watchlists_router)
+api_router.include_router(watchlists_admin_router)

@@ -25,7 +25,7 @@ class AngelOneClient:
         self.client = httpx.AsyncClient(
             base_url=self.settings.base_url,
             timeout=self.settings.timeout_seconds,
-            verify=system_ssl_context(),
+            verify=system_ssl_context(self.settings.ca_bundle or None),
         )
 
     def _get_headers(self, authorization: str | None = None) -> dict:

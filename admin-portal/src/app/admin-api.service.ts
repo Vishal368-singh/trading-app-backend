@@ -18,6 +18,17 @@ export interface Instrument {
   exchange: string; instrument_type: string; lot_size: number; expiry_date: string | null;
   strike_price: string | null; option_type: string | null; underlying_symbol: string | null; logo_url: string | null;
 }
+export interface WatchlistItem {
+  id: string; instrument_id: string; symbol: string; trading_symbol: string;
+  name: string | null; exchange: string; segment: Segment; instrument_type: string;
+  logo_url: string | null; expiry_date: string | null; strike_price: string | null;
+  option_type: string | null; added_at: string;
+}
+export interface Watchlist {
+  id: string; user_id: string; user_name: string; user_email: string;
+  name: string; item_count: number; items: WatchlistItem[];
+  created_at: string; updated_at: string;
+}
 export interface CallLeg {
   instrument_id: string; action: 'BUY' | 'SELL'; lots: number; entry_price: number;
   target_price: number | null; stop_loss: number | null;
@@ -80,6 +91,26 @@ export class AdminApi {
   searchInstruments(segment: Segment, search: string): Promise<{ data: Instrument[] }> {
     const params = new HttpParams().set('segment', segment).set('search', search).set('page_size', 20);
     return firstValueFrom(this.http.get<{ data: Instrument[] }>(this.url('/instruments/search'), { headers: this.headers(), params }));
+  }
+  watchlists(search = '', page = 1): Promise<{ total: number; page: number; page_size: number; data: Watchlist[] }> {
+    let params = new HttpParams().set('page_size', 100).set('page', page);
+    if (search.trim()) params = params.set('search', search.trim());
+    return firstValueFrom(this.http.get<{ total: number; page: number; page_size: number; data: Watchlist[] }>(this.url('/ra/admin/watchlists'), { headers: this.headers(), params }));
+  }
+  createWatchlist(user_id: string, name: string): Promise<Watchlist> {
+    return firstValueFrom(this.http.post<Watchlist>(this.url('/ra/admin/watchlists'), { user_id, name }, { headers: this.headers() }));
+  }
+  renameWatchlist(id: string, name: string): Promise<Watchlist> {
+    return firstValueFrom(this.http.patch<Watchlist>(this.url(`/ra/admin/watchlists/${id}`), { name }, { headers: this.headers() }));
+  }
+  deleteWatchlist(id: string): Promise<void> {
+    return firstValueFrom(this.http.delete<void>(this.url(`/ra/admin/watchlists/${id}`), { headers: this.headers() }));
+  }
+  addWatchlistItem(id: string, instrument_id: string): Promise<unknown> {
+    return firstValueFrom(this.http.post(this.url(`/ra/admin/watchlists/${id}/items`), { instrument_id }, { headers: this.headers() }));
+  }
+  removeWatchlistItem(id: string, instrument_id: string): Promise<unknown> {
+    return firstValueFrom(this.http.delete(this.url(`/ra/admin/watchlists/${id}/items/${instrument_id}`), { headers: this.headers() }));
   }
   calls(approvalStatus: 'pending' | 'approved' | 'rejected' = 'pending'): Promise<{ data: RACall[]; total: number }> {
     const params = new HttpParams().set('approval_status', approvalStatus).set('page_size', 100);

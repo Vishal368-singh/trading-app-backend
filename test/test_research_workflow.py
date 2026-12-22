@@ -247,12 +247,12 @@ def test_system_algo_records_only_fresh_ra_call_signals():
     asyncio.run(check())
 
 
-def test_system_algo_links_five_fresh_admin_ra_calls_from_scanner_refresh():
+def test_system_algo_links_only_approved_fresh_admin_ra_calls_from_scanner_refresh():
     now = datetime.now(timezone.utc)
     symbols = ["RELIANCE", "TCS", "INFY", "HDFCBANK", "ICICIBANK"]
     calls = [SimpleNamespace(
         id=uuid4(), symbol=symbol, source="admin", status="live",
-        approval_status="pending", recommended_at=now, price_updated_at=now,
+        approval_status="approved", recommended_at=now, price_updated_at=now,
         legs=[SimpleNamespace(action="BUY", lots=1)],
     ) for symbol in symbols]
 
@@ -264,7 +264,11 @@ def test_system_algo_links_five_fresh_admin_ra_calls_from_scanner_refresh():
         def __init__(self):
             self.row = None
 
-        async def scalars(self, _statement):
+        async def scalars(self, statement):
+            compiled = statement.compile()
+            assert "approval_status" in str(compiled)
+            assert "approved" in compiled.params.values()
+            assert "pending" not in compiled.params.values()
             return FakeScalars()
 
         def add(self, row):
@@ -322,6 +326,85 @@ def test_admin_create_refreshes_scanners_and_algos(monkeypatch):
 
     asyncio.run(check())
     assert calls == [(True, True, True), (True, True, True)]
+
+
+def test_ra_approve_reject_and_edit_each_schedule_refresh(monkeypatch):
+    from fastapi import BackgroundTasks
+    from app.modules.ra.engine.admin_schemas import CallUpdate
+
+    call = SimpleNamespace(id=uuid4())
+    transitions = []
+
+    class FakeCallService:
+        def __init__(self, _db):
+            pass
+
+        async def approve_call(self, _call_id, _reviewer):
+            transitions.append("approve")
+            return call
+
+        async def reject_call(self, _call_id, _reviewer, _reason):
+            transitions.append("reject")
+            return call
+
+        async def update_call(self, _call_id, _fields, _legs, _reviewer):
+            transitions.append("edit")
+            return call
+
+    refreshes = []
+
+    class FakeEngine:
+        async def run_scanner_algo_cycle(self, *, run_scanners, run_algos, force_algos=False):
+            refreshes.append((run_scanners, run_algos, force_algos))
+            return {"scanners_refreshed": 1, "algos_run": 1, "algos_failed": 0, "errors": []}
+
+    monkeypatch.setattr(admin_router_module, "CallService", FakeCallService)
+    monkeypatch.setattr(admin_router_module, "_admin", lambda value: value)
+    monkeypatch.setattr(admin_router_module, "get_engine", lambda: FakeEngine())
+
+    async def check():
+        for endpoint, args in (
+            (admin_router_module.approve, (call.id,)),
+            (admin_router_module.reject, (call.id,)),
+            (admin_router_module.edit, (call.id, CallUpdate(symbol="NEW"))),
+        ):
+            background = BackgroundTasks()
+            await endpoint(*args, background_tasks=background, reviewer="admin", db=None)
+            assert len(background.tasks) == 1
+            await background()
+
+    asyncio.run(check())
+    assert transitions == ["approve", "reject", "edit"]
+    assert refreshes == [(True, True, True)] * 3
+
+
+def test_scheduler_registers_automatic_scanner_and_algo_refresh(monkeypatch):
+    from app.core import scheduler as scheduler_module
+    monkeypatch.setattr(
+        scheduler_module, "get_engine_settings",
+        lambda: SimpleNamespace(enabled=True, scanner_auto_refresh_enabled=True),
+    )
+
+    class FakeService:
+        async def ensure_system_research_templates(self):
+            return {"created": 0}
+
+        async def run_scanner_algo_cycle(self, *, run_scanners, run_algos, force_algos=False):
+            return {"run_scanners": run_scanners, "run_algos": run_algos}
+
+    async def check():
+        scheduler = scheduler_module.build_scheduler(
+            FakeService(), scheduler_module.SchedulerSettings(_env_file=None),
+        )
+        scanner_job = scheduler.get_job("scanner_refresh")
+        algo_job = scheduler.get_job("algo_execution")
+        assert scanner_job is not None and algo_job is not None
+        assert (await scanner_job.func())["scanner_algo"] == {
+            "run_scanners": True, "run_algos": False,
+        }
+        assert await algo_job.func() == {"run_scanners": False, "run_algos": True}
+
+    asyncio.run(check())
 
 
 def test_system_templates_bootstrap_three_segments_idempotently(monkeypatch):

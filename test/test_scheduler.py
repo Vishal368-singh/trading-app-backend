@@ -155,6 +155,10 @@ def test_scanner_refresh_does_not_duplicate_ra_signal_generation():
 
 def test_ra_signal_job_runs_once_when_segments_are_open(monkeypatch):
     monkeypatch.setattr(scheduler_module, "can_enter", lambda segment, now: True)
+    monkeypatch.setattr(
+        scheduler_module, "get_engine_settings",
+        lambda: SimpleNamespace(enabled=True, scanner_auto_refresh_enabled=False),
+    )
 
     async def check():
         service = FakeRAService()

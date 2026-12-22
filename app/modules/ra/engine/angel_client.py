@@ -130,7 +130,7 @@ class AngelOneClient:
                     base_url=self.settings.base_url,
                     timeout=self.settings.timeout_seconds,
                     transport=self._transport,
-                    verify=system_ssl_context(),
+                    verify=system_ssl_context(self.settings.ca_bundle or None),
                 ) as http:
 
                     resp = await http.post(

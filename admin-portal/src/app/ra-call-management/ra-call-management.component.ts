@@ -25,6 +25,7 @@ export class RaCallManagementComponent implements OnChanges {
   readonly calls = signal<RACall[]>([]);
   readonly instruments = signal<Instrument[]>([]);
   readonly lastRefresh = signal<ScannerAlgoRefresh | null>(null);
+  readonly hasCreatedCall = signal(false);
   callFilter: "pending" | "approved" | "rejected" = "pending";
   segment: Segment = "EQUITY";
   instrumentSearch = "";
@@ -132,15 +133,12 @@ export class RaCallManagementComponent implements OnChanges {
         rationale: this.rationale.trim(),
         legs: [leg],
       });
-      this.strategy = "";
-      this.rationale = "";
-      this.entryPrice = null;
-      this.targetPrice = null;
-      this.stopLoss = null;
-      this.selectedInstrument = null;
+      this.hasCreatedCall.set(true);
       this.callFilter = "pending";
       this.calls.set((await this.api.calls(this.callFilter)).data);
-      this.notice.set("RA call created. Scanner and algo refresh has been queued.");
+      this.notice.set(
+        "RA call created. Update the instrument or prices and submit another call when ready.",
+      );
     });
   }
 

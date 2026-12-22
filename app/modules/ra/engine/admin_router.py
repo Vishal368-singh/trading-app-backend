@@ -48,6 +48,11 @@ async def _refresh_after_admin_call(call_id: UUID) -> None:
         log.exception("Scanner/algo refresh after admin call failed: call_id=%s", call_id)
 
 
+def _schedule_ra_refresh(background_tasks: BackgroundTasks, call: Call) -> None:
+    """Refresh scanner snapshots and system algo signals after an RA change."""
+    background_tasks.add_task(_refresh_after_admin_call, call.id)
+
+
 def _admin(call: Call | None) -> dict:
     if call is None:
         raise HTTPException(404, "Call not found.")
@@ -135,7 +140,7 @@ async def create_ra(
     )
     # Keep creator identity in the audit event; reviewed_by stays reserved for approval.
     audit("admin_call_submitted", call_id=call.id, by=admin)
-    background_tasks.add_task(_refresh_after_admin_call, call.id)
+    _schedule_ra_refresh(background_tasks, call)
     return _admin(await service.load(call.id))
 
 
@@ -156,23 +161,33 @@ async def scanner_algo_refresh_status(_: str = Depends(require_admin)):
 
 # ---------------- approve / reject / edit / exit ----------------
 @router.post("/calls/{call_id}/approve", response_model=AdminCallResponse)
-async def approve(call_id: UUID, reviewer: str = Depends(require_admin), db: AsyncSession = Depends(get_db)):
-    return _admin(await _guard(CallService(db).approve_call(call_id, reviewer)))
+async def approve(call_id: UUID, background_tasks: BackgroundTasks,
+                  reviewer: str = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+    call = await _guard(CallService(db).approve_call(call_id, reviewer))
+    if call is not None:
+        _schedule_ra_refresh(background_tasks, call)
+    return _admin(call)
 
 
 @router.post("/calls/{call_id}/reject", response_model=AdminCallResponse)
-async def reject(call_id: UUID, body: RejectBody | None = None,
+async def reject(call_id: UUID, background_tasks: BackgroundTasks, body: RejectBody | None = None,
                  reviewer: str = Depends(require_admin), db: AsyncSession = Depends(get_db)):
     reason = body.reason if body else None
-    return _admin(await _guard(CallService(db).reject_call(call_id, reviewer, reason)))
+    call = await _guard(CallService(db).reject_call(call_id, reviewer, reason))
+    if call is not None:
+        _schedule_ra_refresh(background_tasks, call)
+    return _admin(call)
 
 
 @router.patch("/calls/{call_id}", response_model=AdminCallResponse)
-async def edit(call_id: UUID, body: CallUpdate,
+async def edit(call_id: UUID, body: CallUpdate, background_tasks: BackgroundTasks,
                reviewer: str = Depends(require_admin), db: AsyncSession = Depends(get_db)):
     data = body.model_dump(exclude_unset=True)
     legs = data.pop("legs", None)
-    return _admin(await _guard(CallService(db).update_call(call_id, data, legs, reviewer)))
+    call = await _guard(CallService(db).update_call(call_id, data, legs, reviewer))
+    if call is not None:
+        _schedule_ra_refresh(background_tasks, call)
+    return _admin(call)
 
 
 @router.post("/calls/{call_id}/exit", response_model=AdminCallResponse)

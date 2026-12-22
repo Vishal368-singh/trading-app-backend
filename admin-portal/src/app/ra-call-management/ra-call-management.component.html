@@ -166,7 +166,8 @@
               busy() || !selectedInstrument || !strategy.trim() || !entryPrice
             "
           >
-            Create RA call <span>↗</span>
+            {{ hasCreatedCall() ? 'Create another RA call' : 'Create RA call' }}
+            <span>↗</span>
           </button>
         </div>
       </div>

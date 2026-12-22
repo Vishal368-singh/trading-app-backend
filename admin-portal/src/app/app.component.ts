@@ -4,15 +4,16 @@ import { AdminApi } from './admin-api.service';
 import { SubscriptionManagementComponent } from './subscription-management/subscription-management.component';
 import { RaCallManagementComponent } from './ra-call-management/ra-call-management.component';
 import { DashboardComponent } from './dashboard/dashboard.component';
+import { WatchlistManagementComponent } from './watchlist-management/watchlist-management.component';
 
 @Component({
   selector: 'admin-root',
   standalone: true,
-  imports: [FormsModule, SubscriptionManagementComponent, RaCallManagementComponent, DashboardComponent],
+  imports: [FormsModule, SubscriptionManagementComponent, RaCallManagementComponent, DashboardComponent, WatchlistManagementComponent],
   templateUrl: './app.component.html',
 })
 export class AppComponent {
-  readonly activeTab = signal<'home' | 'subscriptions' | 'calls'>('home');
+  readonly activeTab = signal<'home' | 'subscriptions' | 'calls' | 'watchlists'>('home');
   readonly connected = signal(false);
   readonly busy = signal(false);
   readonly notice = signal('');

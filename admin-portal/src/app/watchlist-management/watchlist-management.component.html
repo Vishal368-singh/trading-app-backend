@@ -1,0 +1,77 @@
+<section class="section-heading">
+  <div>
+    <div class="eyebrow">USER DATA</div>
+    <h2>Watchlist management</h2>
+    <p>Review user watchlists and manage them when support or operations requires it.</p>
+  </div>
+  <span class="count-pill">{{ watchlists().length }} shown</span>
+</section>
+
+@if (error()) {
+  <div class="toast error-toast"><strong>Request failed</strong><span>{{ error() }}</span><button (click)="error.set('')">×</button></div>
+}
+@if (notice()) {
+  <div class="toast success-toast"><span class="toast-check">✓</span><span>{{ notice() }}</span><button (click)="notice.set('')">×</button></div>
+}
+@if (!connected) {
+  <div class="empty-state"><h3>Connect to load watchlists</h3><p>Provide the admin key above to review user watchlists.</p></div>
+} @else {
+  <section class="panel">
+    <div class="panel-heading"><div><span class="eyebrow">SUPPORT ACTION</span><h3>Create a list for a user</h3></div></div>
+    <div class="watchlist-create-grid">
+      <label>User UUID<input [(ngModel)]="createUserId" name="createUserId" placeholder="User account ID"></label>
+      <label>Watchlist name<input [(ngModel)]="createName" name="createName" maxlength="60" placeholder="e.g. Long term"></label>
+      <button class="primary" (click)="createForUser()" [disabled]="busy() || !createUserId.trim() || !createName.trim()">Create watchlist</button>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-heading">
+      <div><span class="eyebrow">CUSTOMER WATCHLISTS</span><h3>Lists and instruments</h3></div>
+      <form class="filter-form" (ngSubmit)="search()">
+        <input [(ngModel)]="searchText" name="searchText" placeholder="Search user name or email">
+        <button class="secondary" [disabled]="busy()">Search</button>
+      </form>
+    </div>
+    <div class="watchlist-admin-list">
+      @for (row of watchlists(); track row.id) {
+        <article class="watchlist-admin-card">
+          <div class="watchlist-admin-heading">
+            <div><span class="eyebrow">{{ row.user_name }} · {{ row.user_email }}</span><h4>{{ row.name }}</h4><small>{{ row.item_count }} instruments · {{ row.id }}</small></div>
+            <div class="watchlist-admin-actions">
+              <button class="secondary" (click)="manage(row)" [disabled]="busy()">{{ managingId() === row.id ? 'Close items' : 'Manage items' }}</button>
+              <button class="secondary" (click)="rename(row)" [disabled]="busy()">Rename</button>
+              <button class="danger" (click)="remove(row)" [disabled]="busy()">Delete list</button>
+            </div>
+          </div>
+          @if (managingId() === row.id) {
+            <div class="watchlist-items">
+              @for (item of row.items; track item.id) {
+                <div class="watchlist-item-row"><span><strong>{{ item.trading_symbol }}</strong><small>{{ item.exchange }} · {{ item.segment }} · {{ item.instrument_type }}</small></span><button class="danger" (click)="removeItem(row, item.instrument_id, item.trading_symbol)" [disabled]="busy()">Remove</button></div>
+              } @empty { <p class="empty-inline">This watchlist has no instruments yet.</p> }
+            </div>
+            <div class="watchlist-add-grid">
+              <label>Segment<select [(ngModel)]="segment" [name]="'segment-' + row.id"><option value="EQUITY">Equity</option><option value="FO">Futures & options</option><option value="COMMODITY">Commodity</option></select></label>
+              <label>Find instrument<input [(ngModel)]="instrumentSearch" [name]="'instrument-' + row.id" placeholder="Symbol or contract"></label>
+              <button class="secondary" (click)="searchInstruments()" [disabled]="busy()">Search</button>
+            </div>
+            @if (instruments().length) {
+              <div class="instrument-options">
+                @for (instrument of instruments(); track instrument.id) {
+                  <button class="instrument-option" (click)="addItem(row, instrument)" [disabled]="busy()"><strong>{{ instrument.trading_symbol }}</strong><span>{{ instrument.exchange }} · {{ instrument.instrument_type }} · Add</span></button>
+                }
+              </div>
+            }
+          }
+        </article>
+      } @empty { <div class="empty-inline">No watchlists match this search.</div> }
+    </div>
+    @if (total() > 100) {
+      <div class="watchlist-pagination">
+        <button class="secondary" (click)="changePage(page() - 1)" [disabled]="busy() || page() <= 1">Previous</button>
+        <span>Page {{ page() }} of {{ pageCount() }}</span>
+        <button class="secondary" (click)="changePage(page() + 1)" [disabled]="busy() || page() * 100 >= total()">Next</button>
+      </div>
+    }
+  </section>
+}

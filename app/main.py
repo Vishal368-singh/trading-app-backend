@@ -156,6 +156,7 @@ def custom_openapi():
     components = schema.setdefault("components", {})
     schemes = components.setdefault("securitySchemes", {})
     schemes.setdefault("BearerAuth", {"type": "http", "scheme": "bearer"})
+    schemes.setdefault("AdminKeyAuth", {"type": "apiKey", "in": "header", "name": "X-Admin-Key"})
     prefix = settings.API_V1_PREFIX.rstrip("/")
     public_auth_paths = {
         f"{prefix}/auth/signup",
@@ -169,7 +170,11 @@ def custom_openapi():
         if path.startswith(f"{prefix}/") and path not in public_auth_paths:
             for operation in methods.values():
                 if isinstance(operation, dict):
-                    operation["security"] = [{"BearerAuth": []}]
+                    operation["security"] = (
+                        [{"AdminKeyAuth": []}]
+                        if path.startswith(f"{prefix}/ra/admin/") or path == f"{prefix}/instruments/search"
+                        else [{"BearerAuth": []}]
+                    )
     app.openapi_schema = schema
     return schema
 

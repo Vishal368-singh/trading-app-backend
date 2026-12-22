@@ -20,6 +20,7 @@ class AngelSettings(BaseSettings):
     client_code: str = ""
     pin: str = ""
     totp_secret: str = ""
+    ca_bundle: str = ""  # Optional PEM bundle for a trusted corporate TLS inspection CA.
 
     base_url: str = "https://apiconnect.angelone.in"
     client_local_ip: str = "127.0.0.1"

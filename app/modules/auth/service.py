@@ -11,6 +11,7 @@ from app.modules.auth.models import RefreshToken
 from app.modules.auth.schemas import SignupRequest
 from app.core.config import settings
 from app.modules.auth.otp_models import PasswordResetOTP
+from app.modules.watchlists.models import Watchlist
 from app.core.security import (
     hash_password,
     verify_password,
@@ -59,6 +60,8 @@ async def signup_user(
     )
 
     db.add(preferences)
+    for name in payload.preferences.watchlists:
+        db.add(Watchlist(user_id=user.id, name=name))
 
     await db.commit()
     await db.refresh(user)

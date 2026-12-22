@@ -7,6 +7,7 @@ from app.db.session import get_db
 from app.modules.ra.instruments.call_service import CallService
 from app.modules.subscriptions.service import has_active_subscription
 from app.modules.users.models import User
+from app.modules.watchlists.service import list_user_watchlists
 
 router = APIRouter(prefix="/home", tags=["Home"])
 
@@ -41,6 +42,7 @@ async def get_home(
         }
 
     preferences = current_user.preferences
+    watchlists = await list_user_watchlists(db, current_user.id)
     return {
         "user": {
             "id": str(current_user.id),
@@ -53,6 +55,10 @@ async def get_home(
             "timezone": preferences.timezone if preferences else "Asia/Kolkata",
             "watchlists": preferences.watchlists if preferences else [],
         },
+        "watchlists": [
+            {"id": row["id"], "name": row["name"], "item_count": row["item_count"]}
+            for row in watchlists
+        ],
         "subscriptions": subscriptions,
         "calls": calls_by_segment,
     }
