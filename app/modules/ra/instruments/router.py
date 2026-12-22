@@ -7,6 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
 from app.modules.subscriptions.dependencies import require_segment_access
+from app.core.dependencies import get_current_user
+from app.modules.users.models import User
 from app.modules.ra.instruments.call_schemas import CallListResponse
 from app.modules.ra.instruments.call_service import CallService
 from app.modules.ra.instruments.schemas import (
@@ -122,6 +124,35 @@ async def search_instruments(
     db: AsyncSession = Depends(get_db),
 ):
     """Search active instruments so an admin UI can submit their IDs in a call."""
+    result = await InstrumentMasterService(db).get_instruments(
+        segment=segment,
+        page=page,
+        page_size=page_size,
+        exchange=exchange,
+        instrument_type=instrument_type,
+        search=search,
+        underlying_symbol=underlying_symbol,
+        expiry_date=expiry_date,
+        option_type=option_type,
+    )
+    return {"success": True, **result}
+
+
+@router.get("/catalog/search", response_model=InstrumentListResponse)
+async def search_instrument_catalog(
+    segment: Literal["EQUITY", "FO", "COMMODITY"],
+    search: str | None = Query(None, min_length=1, max_length=100),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    exchange: str | None = Query(None, min_length=1, max_length=20),
+    instrument_type: str | None = Query(None, min_length=1, max_length=30),
+    underlying_symbol: str | None = Query(None, min_length=1, max_length=100),
+    expiry_date: date | None = None,
+    option_type: Literal["CE", "PE"] | None = None,
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Search active instruments for authenticated app watchlist selection."""
     result = await InstrumentMasterService(db).get_instruments(
         segment=segment,
         page=page,

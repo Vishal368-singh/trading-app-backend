@@ -50,6 +50,8 @@ def test_watchlist_routes_are_registered_with_user_and_admin_security():
     paths = schema["paths"]
     assert "/api/v1/watchlists" in paths
     assert "/api/v1/watchlists/{watchlist_id}/items" in paths
+    assert "/api/v1/instruments/catalog/search" in paths
+    assert paths["/api/v1/instruments/catalog/search"]["get"]["security"] == [{"BearerAuth": []}]
     assert "/api/v1/ra/admin/watchlists" in paths
     assert paths["/api/v1/watchlists"]["get"]["security"] == [{"BearerAuth": []}]
     assert paths["/api/v1/ra/admin/watchlists"]["get"]["security"] == [{"AdminKeyAuth": []}]
