@@ -8,6 +8,7 @@ from app.modules.subscriptions.router import router as subscriptions_router
 from app.modules.subscriptions.admin_router import router as subscription_admin_router
 from app.modules.scanner.router import router as scanner_router
 from app.modules.algo.router import router as algo_router
+from app.modules.home.router import router as home_router
 
 api_router = APIRouter()
 
@@ -20,3 +21,4 @@ api_router.include_router(subscriptions_router)
 api_router.include_router(subscription_admin_router)
 api_router.include_router(scanner_router)
 api_router.include_router(algo_router)
+api_router.include_router(home_router)
