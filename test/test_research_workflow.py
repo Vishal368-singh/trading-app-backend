@@ -307,7 +307,10 @@ def test_admin_create_refreshes_scanners_and_algos(monkeypatch):
     calls = []
 
     class FakeEngine:
-        async def run_scanner_algo_cycle(self, *, run_scanners, run_algos, force_algos=False):
+        async def ensure_system_research_templates(self):
+            return {"scanners_created": 0, "algos_created": 0}
+
+        async def run_scanner_algo_cycle(self, *, run_scanners, run_algos, force_algos=False, force_scanners=False):
             calls.append((run_scanners, run_algos, force_algos))
             return {
                 "scanners_refreshed": 2,
@@ -354,7 +357,10 @@ def test_ra_approve_reject_and_edit_each_schedule_refresh(monkeypatch):
     refreshes = []
 
     class FakeEngine:
-        async def run_scanner_algo_cycle(self, *, run_scanners, run_algos, force_algos=False):
+        async def ensure_system_research_templates(self):
+            return {"scanners_created": 0, "algos_created": 0}
+
+        async def run_scanner_algo_cycle(self, *, run_scanners, run_algos, force_algos=False, force_scanners=False):
             refreshes.append((run_scanners, run_algos, force_algos))
             return {"scanners_refreshed": 1, "algos_run": 1, "algos_failed": 0, "errors": []}
 

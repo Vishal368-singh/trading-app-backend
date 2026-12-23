@@ -10,3 +10,4 @@ from app.modules.subscriptions.models import SubscriptionPlan, UserSubscription
 from app.modules.scanner.models import Scanner, ScannerRun
 from app.modules.algo.models import Algo, AlgoRun
 from app.modules.watchlists.models import Watchlist, WatchlistItem
+from app.modules.charts.models import ChartLayout

@@ -31,10 +31,13 @@ log = logging.getLogger(__name__)
 async def _refresh_after_admin_call(call_id: UUID) -> None:
     """Refresh scanner snapshots and system algos without delaying the create response."""
     try:
-        result = await get_engine().run_scanner_algo_cycle(
+        engine = get_engine()
+        templates = await engine.ensure_system_research_templates()
+        result = await engine.run_scanner_algo_cycle(
             run_scanners=True,
             run_algos=True,
             force_algos=True,
+            force_scanners=True,
         )
         audit(
             "admin_call_scanner_algo_refresh",
@@ -43,6 +46,8 @@ async def _refresh_after_admin_call(call_id: UUID) -> None:
             algos_run=result.get("algos_run", 0),
             algos_failed=result.get("algos_failed", 0),
             errors=len(result.get("errors", [])),
+            scanners_created=templates.get("scanners_created", 0),
+            algos_created=templates.get("algos_created", 0),
         )
     except Exception:
         log.exception("Scanner/algo refresh after admin call failed: call_id=%s", call_id)
@@ -146,12 +151,16 @@ async def create_ra(
 
 @router.post("/scanner-algo/refresh")
 async def refresh_scanners_and_algos(_: str = Depends(require_admin)):
-    """Run active scanners, then record matching fresh RA calls in system algos."""
-    return await get_engine().run_scanner_algo_cycle(
+    """Provision system scanners/algos, refresh them, and return the cycle status."""
+    engine = get_engine()
+    templates = await engine.ensure_system_research_templates()
+    result = await engine.run_scanner_algo_cycle(
         run_scanners=True,
         run_algos=True,
         force_algos=True,
+        force_scanners=True,
     )
+    return {**result, "templates": templates}
 
 
 @router.get("/scanner-algo/status")

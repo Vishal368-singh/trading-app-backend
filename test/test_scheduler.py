@@ -88,13 +88,12 @@ def test_scheduler_registers_stable_jobs_and_uses_environment_intervals(monkeypa
     jobs = {job.id: job for job in scheduler.get_jobs()}
 
     assert set(jobs) == {
-        "price_refresh_open", "price_refresh_closed", "ra_signal_generation",
+        "price_refresh_open", "price_refresh_closed",
         "scanner_refresh", "algo_execution", "instrument_master_refresh",
     }
     expected = {
         "price_refresh_open": 13,
         "price_refresh_closed": 29,
-        "ra_signal_generation": 31,
         "scanner_refresh": 37,
         "algo_execution": 77,
         "instrument_master_refresh": 41,
@@ -135,7 +134,7 @@ def test_scheduler_executes_async_jobs_and_isolates_job_failures():
     asyncio.run(check())
 
 
-def test_scanner_refresh_does_not_duplicate_ra_signal_generation():
+def test_scheduler_refreshes_scanners_without_generating_ra_calls():
     async def check():
         service = FakeRAService()
         scheduler = scheduler_module.build_scheduler(
@@ -149,26 +148,6 @@ def test_scanner_refresh_does_not_duplicate_ra_signal_generation():
         ]
         assert "signals" not in result
         assert result["templates"] == {"scanners_created": 3, "algos_created": 3}
-
-    asyncio.run(check())
-
-
-def test_ra_signal_job_runs_once_when_segments_are_open(monkeypatch):
-    monkeypatch.setattr(scheduler_module, "can_enter", lambda segment, now: True)
-    monkeypatch.setattr(
-        scheduler_module, "get_engine_settings",
-        lambda: SimpleNamespace(enabled=True, scanner_auto_refresh_enabled=False),
-    )
-
-    async def check():
-        service = FakeRAService()
-        scheduler = scheduler_module.build_scheduler(
-            service, scheduler_module.SchedulerSettings(_env_file=None),
-        )
-        result = await scheduler.get_job("ra_signal_generation").func()
-
-        assert service.calls == [("signals", None)]
-        assert result is None
 
     asyncio.run(check())
 
@@ -188,7 +167,7 @@ def test_scheduler_runtime_holds_lock_and_shuts_down_gracefully(monkeypatch):
         )
         await runtime.start()
         assert runtime.scheduler.running
-        assert len(runtime.scheduler.get_jobs()) == 6
+        assert len(runtime.scheduler.get_jobs()) == 5
         await runtime.stop()
         assert not runtime.scheduler.running
         assert connection.closed

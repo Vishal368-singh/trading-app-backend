@@ -366,6 +366,8 @@ class AngelOneClient:
                     "net_change": row.get("netChange"),
                     "percent_change": row.get("percentChange"),
                     "volume": row.get("tradeVolume"),
+                    "oi": row.get("opnInterest", row.get("openInterest")),
+                    "vwap": row.get("avgPrice"),
                     "provider_quote_time": row.get("exchFeedTime"),
                 }
         return result

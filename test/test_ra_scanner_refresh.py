@@ -81,6 +81,74 @@ def test_ra_run_generates_and_persists_one_equity_call(monkeypatch):
     asyncio.run(check())
 
 
+def test_scanner_custom_and_or_rules_and_unavailable_market_fields():
+    service = ScannerService(None)
+    result = {"change_percent": 1.4, "volume": 250000, "vwap": None}
+    rules = [
+        {"field": "change_percent", "operator": "gte", "value": 1},
+        {"field": "volume", "operator": "gte", "value": 200000},
+    ]
+    matched, checks, unavailable = service.rule_result(
+        result, {"rules": rules, "rule_logic": "AND"},
+    )
+    assert matched is True
+    assert all(row["matched"] for row in checks)
+    assert unavailable == set()
+
+    matched, _, unavailable = service.rule_result(
+        result,
+        {"rules": [
+            {"field": "change_percent", "operator": "gte", "value": 2},
+            {"field": "volume", "operator": "gte", "value": 200000},
+        ], "rule_logic": "OR"},
+    )
+    assert matched is True
+    assert unavailable == set()
+
+    matched, _, unavailable = service.rule_result(
+        result,
+        {"rules": [{"field": "price", "operator": "gt", "value": "$vwap"}]},
+    )
+    assert matched is False
+    assert unavailable == {"vwap"}
+
+
+def test_scanner_manual_run_route_and_field_status(monkeypatch):
+    import app.modules.scanner.router as scanner_router
+    from app.modules.scanner.service import ScannerService as RealScannerService
+
+    scanner_id = uuid4()
+    run = SimpleNamespace(id=uuid4(), scanner_id=scanner_id, matched_count=1)
+    calls = []
+
+    class FakeScannerService:
+        def __init__(self, _db):
+            pass
+
+        async def get(self, requested_id, owner_id):
+            assert requested_id == scanner_id
+            assert owner_id == user.id
+            return SimpleNamespace(id=scanner_id, is_active=True)
+
+        async def run(self, scanner, limit):
+            calls.append((scanner.id, limit))
+            return run
+
+    user = SimpleNamespace(id=uuid4())
+    monkeypatch.setattr(scanner_router, "ScannerService", FakeScannerService)
+
+    async def check():
+        response = await scanner_router.run_scanner(
+            scanner_id, limit=75, user=user, db=None,
+        )
+        assert response is run
+        fields = RealScannerService.field_catalog()["data"]
+        assert next(field for field in fields if field["field"] == "rsi")["status"] == "unavailable"
+
+    asyncio.run(check())
+    assert calls == [(scanner_id, 75)]
+
+
 def test_scanner_refresh_saves_partial_quote_results(monkeypatch):
     import app.modules.ra.engine.service as engine_service_module
 

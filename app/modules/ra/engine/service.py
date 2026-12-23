@@ -169,13 +169,14 @@ class RAEngine:
         run_scanners: bool,
         run_algos: bool,
         force_algos: bool = False,
+        force_scanners: bool = False,
     ):
         if self._scanner_algo_lock.locked():
             return {"skipped": "a scanner/algo cycle is already running"}
         async with self._scanner_algo_lock:
             return await self._run_scanner_algo_cycle(
                 run_scanners=run_scanners, run_algos=run_algos,
-                force_algos=force_algos,
+                force_algos=force_algos, force_scanners=force_scanners,
             )
 
     async def _run_scanner_algo_cycle(
@@ -184,6 +185,7 @@ class RAEngine:
         run_scanners: bool,
         run_algos: bool,
         force_algos: bool = False,
+        force_scanners: bool = False,
     ):
         cfg = get_engine_settings()
         started_at = datetime.now(IST)
@@ -217,6 +219,22 @@ class RAEngine:
                     )
                     if scanner is None:
                         continue
+                    schedule = (scanner.criteria or {}).get("schedule") or {}
+                    if not scanner.is_system_managed:
+                        if not schedule.get("enabled"):
+                            continue
+                        last_run = await db.scalar(
+                            select(ScannerRun.created_at)
+                            .where(ScannerRun.scanner_id == scanner.id)
+                            .order_by(ScannerRun.created_at.desc()).limit(1)
+                        )
+                        interval = max(1, int(schedule.get("interval_minutes", 15)))
+                        if (
+                            not force_scanners and last_run is not None
+                            and datetime.now(timezone.utc) - last_run.astimezone(timezone.utc)
+                            < timedelta(minutes=interval)
+                        ):
+                            continue
                     criteria_segment = (scanner.criteria or {}).get("segment")
                     if criteria_segment and criteria_segment not in open_segments:
                         continue
