@@ -100,6 +100,7 @@ class ScannerService:
         scanner: Scanner,
         limit: int = 200,
         active_segments: set[str] | None = None,
+        persist: bool = True,
     ) -> ScannerRun:
         from app.modules.ra.engine.service import get_engine
 
@@ -210,6 +211,7 @@ class ScannerService:
                 "trading_symbol": item.trading_symbol, "exchange": item.exchange,
                 "segment": item.segment, "instrument_type": item.instrument_type,
                 "last_traded_price": str(live_price), "quote_received_at": quote_time.isoformat(),
+                "ltp": float(live_price),
                 "provider_quote_time": quote.get("provider_quote_time"),
                 "open": quote.get("open"), "high": quote.get("high"),
                 "low": quote.get("low"), "previous_close": previous_close,
@@ -232,6 +234,15 @@ class ScannerService:
             if not rule_match:
                 continue
             result["matched_conditions"] = basic_conditions + matched_conditions
+            result["checks"] = [
+                {
+                    "label": f"{check.get('field', 'Condition')} {check.get('operator', '')}",
+                    "value": check.get("actual"),
+                    "passed": bool(check.get("matched")),
+                }
+                for check in result["matched_conditions"]
+            ]
+            result["matched_at"] = quote_time.isoformat()
             result["data_freshness"] = {
                 "quote_received_at": quote_time.isoformat(),
                 "provider_quote_time": quote.get("provider_quote_time"),
@@ -254,6 +265,17 @@ class ScannerService:
             scanner_id=scanner.id, status="partial" if unquoted else "completed",
             matched_count=len(results), results=results, quote_summary=quote_summary,
         )
+        if not persist:
+            return {
+                "id": None,
+                "scanner_id": None,
+                "status": "partial" if unquoted else "completed",
+                "matched_count": len(results),
+                "results": results,
+                "quote_summary": quote_summary,
+                "data_status": "LIVE",
+                "created_at": quote_time.isoformat(),
+            }
         self.db.add(run)
         await self.db.commit()
         await self.db.refresh(run)
@@ -265,7 +287,22 @@ class ScannerService:
         )
         total = await self.db.scalar(select(func.count()).select_from(base.subquery()))
         rows = (await self.db.scalars(base.order_by(Scanner.updated_at.desc()).offset((page - 1) * page_size).limit(page_size))).all()
-        return {"total": total or 0, "page": page, "page_size": page_size, "data": rows}
+        data = []
+        for row in rows:
+            latest = await self.db.scalar(
+                select(ScannerRun).where(ScannerRun.scanner_id == row.id)
+                .order_by(ScannerRun.created_at.desc()).limit(1)
+            )
+            data.append({
+                "id": row.id, "owner_id": row.owner_id, "name": row.name,
+                "description": row.description, "criteria": row.criteria,
+                "is_active": row.is_active, "is_system_managed": row.is_system_managed,
+                "created_at": row.created_at, "updated_at": row.updated_at,
+                "owner_type": "RA" if row.is_system_managed else "MINE",
+                "matched_count": latest.matched_count if latest else 0,
+                "last_run_at": latest.created_at if latest else None,
+            })
+        return {"total": total or 0, "page": page, "page_size": page_size, "data": data}
 
     @staticmethod
     def presets():

@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     # Optional public API origin for image links behind a reverse proxy.
     # When blank, API responses use the host of the current request.
     PUBLIC_BASE_URL: str = ""
-    CORS_ALLOW_ORIGINS: str = "http://localhost:4200"
+    CORS_ALLOW_ORIGINS: str = "http://localhost:4200,https://ticar.in"
 
     DATABASE_URL: str
     DB_POOL_SIZE: int = 10

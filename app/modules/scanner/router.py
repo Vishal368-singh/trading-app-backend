@@ -1,4 +1,4 @@
-from uuid import UUID
+from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,9 +11,39 @@ from app.modules.scanner.schemas import (
     ScannerDefinition, ScannerListResponse, ScannerResponse, ScannerRunResponse,
     ScannerUpdate,
 )
-from app.modules.scanner.service import ScannerService
+from app.modules.scanner.service import FIELD_CATALOG, ScannerService
 
 router = APIRouter(prefix="/scanners", tags=["Scanner"])
+
+
+@router.get("/meta")
+async def scanner_meta(user: User = Depends(get_current_user)):
+    presets = ScannerService.presets()
+    return {
+        "presets": [
+            {"code": item["id"].upper(), "label": item["name"], "criteria": {
+                "preset": item["id"], "rule_logic": item["rule_logic"], "rules": item["rules"],
+            }} for item in presets
+        ],
+        "universes": [{"code": "NIFTY500", "label": "NIFTY 500", "exchange": "NSE", "available": False}],
+        "timeframes": ["5m", "15m", "1h", "1d"],
+        "indicators": [
+            {"code": key.upper(), "label": key.upper(), "status": value["status"], "source": value["source"],
+             "operators": ["GT", "GTE", "LT", "LTE", "EQ", "BETWEEN", "CROSSES_ABOVE", "CROSSES_BELOW"]}
+            for key, value in FIELD_CATALOG.items()
+        ],
+    }
+
+
+@router.post("/preview")
+async def preview_scanner(body: dict, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    criteria = body.get("criteria")
+    if not isinstance(criteria, dict):
+        raise HTTPException(422, detail="criteria must be an object")
+    if len(criteria.get("rules", criteria.get("conditions", []))) > 20:
+        raise HTTPException(422, detail="criteria supports at most 20 conditions")
+    scanner = Scanner(id=uuid4(), owner_id=user.id, name="Preview", criteria=criteria)
+    return await ScannerService(db).run(scanner, persist=False)
 
 
 @router.get("/presets")

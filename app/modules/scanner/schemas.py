@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 
 class ScannerResponse(BaseModel):
@@ -14,8 +14,15 @@ class ScannerResponse(BaseModel):
     criteria: dict[str, Any]
     is_active: bool
     is_system_managed: bool = False
+    matched_count: int = 0
+    last_run_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
+
+    @computed_field
+    @property
+    def owner_type(self) -> str:
+        return "RA" if self.is_system_managed else "MINE"
 
 
 class ScannerRunResponse(BaseModel):
@@ -26,6 +33,7 @@ class ScannerRunResponse(BaseModel):
     matched_count: int
     results: list[dict[str, Any]]
     quote_summary: dict[str, Any]
+    data_status: str = "LIVE"
     created_at: datetime
 
 
