@@ -50,6 +50,15 @@ export interface ScannerAlgoRefresh {
   errors?: string[];
 }
 
+export interface InstrumentRefresh {
+  at?: string;
+  provider?: string;
+  saved_or_updated?: number;
+  active_by_segment?: Partial<Record<Segment, number>>;
+  state?: string;
+  error?: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class AdminApi {
   readonly apiBaseUrl = signal('');
@@ -130,5 +139,11 @@ export class AdminApi {
   }
   scannerAlgoStatus(): Promise<ScannerAlgoRefresh> {
     return firstValueFrom(this.http.get<ScannerAlgoRefresh>(this.url('/ra/admin/scanner-algo/status'), { headers: this.headers() }));
+  }
+  refreshInstruments(): Promise<InstrumentRefresh> {
+    return firstValueFrom(this.http.post<InstrumentRefresh>(this.url('/ra/admin/instruments/refresh'), {}, { headers: this.headers() }));
+  }
+  instrumentRefreshStatus(): Promise<InstrumentRefresh> {
+    return firstValueFrom(this.http.get<InstrumentRefresh>(this.url('/ra/admin/instruments/status'), { headers: this.headers() }));
   }
 }

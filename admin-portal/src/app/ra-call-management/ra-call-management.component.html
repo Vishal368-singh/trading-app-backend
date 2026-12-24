@@ -182,6 +182,9 @@
         <button class="secondary refresh-research-button" (click)="refreshResearch()" [disabled]="busy()">
           {{ busy() ? 'Refreshing…' : 'Refresh scanner & algo' }}
         </button>
+        <button class="secondary refresh-research-button" (click)="refreshInstrumentMaster()" [disabled]="busy()">
+          {{ busy() ? 'Refreshing...' : 'Refresh instrument catalog' }}
+        </button>
         <button
           class="icon-button"
           aria-label="Reload calls"
@@ -198,6 +201,22 @@
               Latest refresh: {{ refresh.skipped }}
             } @else {
               Latest refresh · {{ refresh.scanners_refreshed ?? 0 }} scanners · {{ refresh.algos_run ?? 0 }} algos · {{ refresh.algos_using_stale_snapshot ?? 0 }} stale
+            }
+          </div>
+        }
+      }
+      @if (lastInstrumentRefresh(); as instrumentRefresh) {
+        @if (instrumentRefresh.at || instrumentRefresh.state || instrumentRefresh.error) {
+          <div class="refresh-summary">
+            @if (instrumentRefresh.error) {
+              Latest instrument refresh failed: {{ instrumentRefresh.error }}
+            } @else if (instrumentRefresh.saved_or_updated !== undefined) {
+              Instrument catalog · {{ instrumentRefresh.saved_or_updated }} saved or updated
+              @if (instrumentRefresh.active_by_segment; as counts) {
+                · EQUITY {{ counts.EQUITY ?? 0 }} · FO {{ counts.FO ?? 0 }} · COMMODITY {{ counts.COMMODITY ?? 0 }}
+              }
+            } @else {
+              Instrument refresh status: {{ instrumentRefresh.state }}
             }
           </div>
         }

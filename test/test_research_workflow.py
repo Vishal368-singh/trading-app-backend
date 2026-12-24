@@ -331,6 +331,28 @@ def test_admin_create_refreshes_scanners_and_algos(monkeypatch):
     assert calls == [(True, True, True), (True, True, True)]
 
 
+def test_admin_can_refresh_instrument_master_and_read_status(monkeypatch):
+    class FakeEngine:
+        last = {}
+
+        async def run_instrument_sync(self):
+            self.last["instruments"] = {
+                "saved_or_updated": 12,
+                "active_by_segment": {"EQUITY": 10, "FO": 2, "COMMODITY": 0},
+            }
+            return self.last["instruments"]
+
+    engine = FakeEngine()
+    monkeypatch.setattr(admin_router_module, "get_engine", lambda: engine)
+
+    async def check():
+        result = await admin_router_module.refresh_instrument_master("admin")
+        assert result["saved_or_updated"] == 12
+        assert (await admin_router_module.instrument_master_status("admin"))["active_by_segment"]["EQUITY"] == 10
+
+    asyncio.run(check())
+
+
 def test_ra_approve_reject_and_edit_each_schedule_refresh(monkeypatch):
     from fastapi import BackgroundTasks
     from app.modules.ra.engine.admin_schemas import CallUpdate

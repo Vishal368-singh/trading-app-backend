@@ -168,6 +168,31 @@ async def scanner_algo_refresh_status(_: str = Depends(require_admin)):
     return get_engine().last.get("scanner_algo") or {"state": "never_run"}
 
 
+@router.post("/instruments/refresh")
+async def refresh_instrument_master(_: str = Depends(require_admin)):
+    """Download and upsert the latest Angel One instrument catalog now."""
+    engine = get_engine()
+    try:
+        result = await engine.run_instrument_sync()
+    except Exception as exc:
+        log.exception("Admin instrument master refresh failed")
+        engine.last["instruments"] = {
+            "at": datetime.now(timezone.utc).isoformat(), "error": str(exc),
+        }
+        raise HTTPException(502, "Instrument master refresh failed; check scheduler/API logs") from exc
+    audit(
+        "admin_instrument_master_refresh",
+        saved_or_updated=result.get("saved_or_updated", 0),
+        active_by_segment=result.get("active_by_segment", {}),
+    )
+    return result
+
+
+@router.get("/instruments/status")
+async def instrument_master_status(_: str = Depends(require_admin)):
+    return get_engine().last.get("instruments") or {"state": "never_run"}
+
+
 # ---------------- approve / reject / edit / exit ----------------
 @router.post("/calls/{call_id}/approve", response_model=AdminCallResponse)
 async def approve(call_id: UUID, background_tasks: BackgroundTasks,

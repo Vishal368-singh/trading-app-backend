@@ -4,6 +4,7 @@ import {
   AdminApi,
   CallLeg,
   Instrument,
+  InstrumentRefresh,
   RACall,
   ScannerAlgoRefresh,
   Segment,
@@ -25,6 +26,7 @@ export class RaCallManagementComponent implements OnChanges {
   readonly calls = signal<RACall[]>([]);
   readonly instruments = signal<Instrument[]>([]);
   readonly lastRefresh = signal<ScannerAlgoRefresh | null>(null);
+  readonly lastInstrumentRefresh = signal<InstrumentRefresh | null>(null);
   readonly hasCreatedCall = signal(false);
   callFilter: "pending" | "approved" | "rejected" = "pending";
   segment: Segment = "EQUITY";
@@ -49,6 +51,7 @@ export class RaCallManagementComponent implements OnChanges {
     } else if (changes["connected"]?.currentValue) {
       void this.loadCalls();
       void this.loadRefreshStatus();
+      void this.loadInstrumentRefreshStatus();
     }
   }
 
@@ -62,6 +65,26 @@ export class RaCallManagementComponent implements OnChanges {
     await this.run(async () =>
       this.lastRefresh.set(await this.api.scannerAlgoStatus()),
     );
+  }
+
+  async loadInstrumentRefreshStatus(): Promise<void> {
+    await this.run(async () =>
+      this.lastInstrumentRefresh.set(await this.api.instrumentRefreshStatus()),
+    );
+  }
+
+  async refreshInstrumentMaster(): Promise<void> {
+    await this.run(async () => {
+      const result = await this.api.refreshInstruments();
+      this.lastInstrumentRefresh.set(result);
+      if (this.instrumentSearch.trim()) await this.search();
+      const counts = Object.entries(result.active_by_segment ?? {})
+        .map(([segment, count]) => `${segment} ${count ?? 0}`)
+        .join(' · ');
+      this.notice.set(
+        `Instrument catalog refreshed: ${result.saved_or_updated ?? 0} saved or updated${counts ? ` (${counts})` : ''}.`,
+      );
+    });
   }
 
   async refreshResearch(): Promise<void> {

@@ -15,6 +15,7 @@ from app.modules.charts.service import (
     load_chart_instrument,
 )
 from app.modules.ra.engine.angel_client import AngelOneError
+from app.modules.ra.engine.config import IST
 from app.modules.ra.engine.service import get_engine
 from app.modules.users.models import User
 
@@ -55,7 +56,8 @@ async def get_chart_candles(
     await db.commit()
     try:
         candles = await engine.client.candles(
-            instrument.exchange, str(instrument.provider_token), INTERVALS[interval], start, end,
+            instrument.exchange, str(instrument.provider_token), INTERVALS[interval],
+            start.astimezone(IST), end.astimezone(IST),
         )
     except AngelOneError as exc:
         raise HTTPException(502, "Chart data provider request failed") from exc
@@ -68,6 +70,11 @@ async def get_chart_candles(
         "exchange": instrument.exchange, "segment": instrument.segment,
         "interval": interval, "view": view, "candles": items,
         "indicators": calculate_indicators(candles, selected),
+        "data_status": "available" if candles else "no_data",
+        "data_message": None if candles else (
+            "Angel One returned no historical candles for this instrument and interval. "
+            "Try another active instrument or a different date range."
+        ),
         "data_freshness": {
             "provider": "angel_one", "requested_at": datetime.now(timezone.utc).isoformat(),
             "last_candle_at": candles[-1].ts.isoformat() if candles else None,
