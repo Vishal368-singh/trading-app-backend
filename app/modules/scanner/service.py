@@ -20,6 +20,7 @@ SUPPORTED_RULE_FIELDS = {
     "volatility_percent", "instrument_type", "segment", "symbol",
 }
 PROVIDER_DEPENDENT_FIELDS = {"rsi", "sma", "ema", "vwap", "oi", "oi_change_percent", "iv", "pcr"}
+SUPPORTED_OPERATORS = ("gt", "gte", "lt", "lte", "eq", "neq", "contains")
 PRESETS = {
     "breakout": {"name": "Breakout", "description": "Matches instruments with a configured minimum positive move.", "rule_logic": "AND", "rules": [
         {"field": "change_percent", "operator": "gte", "value": 2},

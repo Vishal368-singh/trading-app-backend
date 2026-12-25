@@ -52,9 +52,19 @@ def test_watchlist_routes_are_registered_with_user_and_admin_security():
     assert "/api/v1/watchlists/{watchlist_id}/items" in paths
     assert "/api/v1/instruments/catalog/search" in paths
     assert paths["/api/v1/instruments/catalog/search"]["get"]["security"] == [{"BearerAuth": []}]
+    assert paths["/api/v1/instruments/search"]["get"]["security"] == [{"BearerAuth": []}]
+    assert paths["/api/v1/instruments/admin/search"]["get"]["security"] == [{"AdminKeyAuth": []}]
     assert "/api/v1/ra/admin/watchlists" in paths
     assert paths["/api/v1/watchlists"]["get"]["security"] == [{"BearerAuth": []}]
     assert paths["/api/v1/ra/admin/watchlists"]["get"]["security"] == [{"AdminKeyAuth": []}]
+
+
+def test_watchlist_price_fields_are_part_of_item_response():
+    from app.modules.watchlists.schemas import WatchlistItemResponse
+
+    fields = WatchlistItemResponse.model_fields
+    assert {"ltp", "change", "change_pct", "sparkline"}.issubset(fields)
+    assert fields["sparkline"].default_factory is not None
 
 
 def test_watchlist_limits_are_defined():

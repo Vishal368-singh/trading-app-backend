@@ -82,7 +82,7 @@ async def log_api_requests(request: Request, call_next):
     }
     admin_key_paths = {
         f"{prefix}/ra/admin",
-        f"{prefix}/instruments/search",
+        f"{prefix}/instruments/admin/search",
     }
     uses_admin_key = path in admin_key_paths or any(
         path.startswith(f"{admin_path}/") for admin_path in admin_key_paths
@@ -172,7 +172,7 @@ def custom_openapi():
                 if isinstance(operation, dict):
                     operation["security"] = (
                         [{"AdminKeyAuth": []}]
-                        if path.startswith(f"{prefix}/ra/admin/") or path == f"{prefix}/instruments/search"
+                        if path.startswith(f"{prefix}/ra/admin/") or path == f"{prefix}/instruments/admin/search"
                         else [{"BearerAuth": []}]
                     )
     app.openapi_schema = schema

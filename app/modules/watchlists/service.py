@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -7,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
 from app.modules.ra.instruments.models import Instrument
+from app.modules.ra.engine.config import IST
 from app.modules.users.models import User
 from app.modules.watchlists.models import Watchlist, WatchlistItem
 
@@ -37,6 +39,10 @@ def _as_response(row: Watchlist) -> dict:
             "expiry_date": instrument.expiry_date,
             "strike_price": instrument.strike_price,
             "option_type": instrument.option_type,
+            "ltp": None,
+            "change": None,
+            "change_pct": None,
+            "sparkline": [],
             "added_at": item.created_at,
         })
     return {
@@ -75,7 +81,76 @@ async def list_user_watchlists(db: AsyncSession, user_id: UUID) -> list[dict]:
         _watchlist_query().where(Watchlist.user_id == user_id)
         .order_by(Watchlist.updated_at.desc(), Watchlist.name)
     )).scalars().all()
-    return [_as_response(row) for row in rows]
+    response = [_as_response(row) for row in rows]
+    instruments = {
+        item.instrument_id: item.instrument
+        for row in rows
+        for item in row.items
+    }
+    if not instruments:
+        return response
+
+    from app.modules.ra.engine.service import get_engine
+
+    client = get_engine().client
+    if not client.settings.configured:
+        return response
+
+    wanted: dict[str, list[str]] = {}
+    for instrument in instruments.values():
+        wanted.setdefault(instrument.exchange, []).append(str(instrument.provider_token))
+
+    # The ORM rows are fully loaded above; release the DB connection while the
+    # provider requests run, since quote and candle calls can take several seconds.
+    await db.commit()
+    try:
+        quotes = await client.quote_snapshot(wanted)
+    except Exception:
+        quotes = {}
+
+    now = datetime.now(IST)
+    start = now - timedelta(days=7)
+    for instrument_id, instrument in instruments.items():
+        key = (instrument.exchange, str(instrument.provider_token))
+        quote = quotes.get(key, {})
+        ltp = _number(quote.get("ltp"))
+        previous_close = _number(quote.get("close"))
+        change = (ltp - previous_close) if ltp is not None and previous_close else _number(quote.get("net_change"))
+        change_pct = (
+            change / previous_close * 100
+            if change is not None and previous_close
+            else _number(quote.get("percent_change"))
+        )
+        sparkline: list[float] = []
+        try:
+            candles = await client.candles(
+                instrument.exchange, str(instrument.provider_token),
+                "FIVE_MINUTE", start, now,
+            )
+            if candles:
+                last_session = candles[-1].ts.astimezone(IST).date()
+                sparkline = [
+                    float(candle.close) for candle in candles
+                    if candle.ts.astimezone(IST).date() == last_session
+                ][-60:]
+        except Exception:
+            # Price cards still render when historical candles are unavailable.
+            sparkline = []
+        for watchlist in response:
+            for item in watchlist["items"]:
+                if item["instrument_id"] == instrument_id:
+                    item["ltp"] = ltp
+                    item["change"] = change
+                    item["change_pct"] = change_pct
+                    item["sparkline"] = sparkline
+    return response
+
+
+def _number(value) -> float | None:
+    try:
+        return float(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
 
 
 async def create_watchlist(db: AsyncSession, user_id: UUID, name: str) -> dict:

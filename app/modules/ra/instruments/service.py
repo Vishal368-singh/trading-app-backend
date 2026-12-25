@@ -1,6 +1,6 @@
 
 from decimal import Decimal
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from uuid import UUID
@@ -386,8 +386,13 @@ class InstrumentMasterService:
             )
 
         if search:
+            pattern = f"%{search.strip()}%"
             filters.append(
-                Instrument.trading_symbol.ilike(f"%{search}%")
+                or_(
+                    Instrument.symbol.ilike(pattern),
+                    Instrument.trading_symbol.ilike(pattern),
+                    Instrument.name.ilike(pattern),
+                )
             )
 
         if underlying_symbol:

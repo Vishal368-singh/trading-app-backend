@@ -19,6 +19,7 @@ The backend scopes watchlist reads and writes to the user represented by the tok
 
 | Method | Endpoint | Purpose | Success |
 | --- | --- | --- | --- |
+| `GET` | `/instruments/search?q=rel` | Search active instruments by symbol or company name; defaults to equities | `200` |
 | `GET` | `/instruments/catalog/search` | Find active instruments to add; `segment` is required | `200` |
 | `GET` | `/watchlists` | Get the user's lists and their instruments | `200` |
 | `POST` | `/watchlists` | Create a list | `201` |
@@ -31,10 +32,10 @@ The backend scopes watchlist reads and writes to the user represented by the tok
 ### 1. Search for an instrument
 
 ```http
-GET /api/v1/instruments/catalog/search?segment=EQUITY&search=RELIANCE&page=1&page_size=20
+GET /api/v1/instruments/search?q=RELIANCE&page=1&page_size=20
 ```
 
-`segment` values: `EQUITY`, `FO`, `COMMODITY`. Optional filters include `exchange`, `instrument_type`, `underlying_symbol`, `expiry_date`, and `option_type`.
+`q` searches symbol, trading symbol, and company name. `segment` is optional and defaults to `EQUITY`; page defaults to `1` and page size to `20` (maximum `100`). Use `/instruments/catalog/search` when adding non-equity instruments or when the full catalog record is needed.
 
 Example response (shortened):
 
@@ -46,21 +47,15 @@ Example response (shortened):
   "page_size": 20,
   "data": [
     {
-      "id": "a93e60da-3623-42a0-8067-14783b95c994",
+      "instrument_id": "a93e60da-3623-42a0-8067-14783b95c994",
       "symbol": "RELIANCE",
-      "trading_symbol": "RELIANCE-EQ",
-      "name": "Reliance Industries",
-      "segment": "EQUITY",
-      "exchange": "NSE",
-      "instrument_type": "EQ",
-      "logo_url": "/static/logos/equity/RELIANCE.svg",
-      "is_active": true
+      "name": "Reliance Industries"
     }
   ]
 }
 ```
 
-Use the returned instrument `id` in the add-item request. Search is paginated and returns at most 100 rows per page.
+Use the returned `instrument_id` in the add-item request. Search is paginated and returns at most 100 rows per page.
 
 ### 2. List the user's watchlists
 
@@ -87,6 +82,10 @@ Response is a JSON array. Each item includes its instrument details:
         "segment": "EQUITY",
         "instrument_type": "EQ",
         "logo_url": "/static/logos/equity/RELIANCE.svg",
+        "ltp": 1500.0,
+        "change": -12.5,
+        "change_pct": -0.83,
+        "sparkline": [1512.5, 1508.0, 1503.2, 1500.0],
         "expiry_date": null,
         "strike_price": null,
         "option_type": null,
@@ -163,7 +162,9 @@ Success returns `204 No Content`. Its instrument memberships are deleted with it
 ]
 ```
 
-Use `GET /watchlists` to load the selected list's instrument rows. Watchlist instrument rows currently contain catalog details, not live prices; request market quotes separately if the mobile screen needs current prices.
+Use `GET /watchlists` to load the selected list's instrument rows. Equity rows include `ltp`, `change`, `change_pct`, and up to 60 close-price points in `sparkline`. These are fetched from Angel One; the fields are `null` or an empty array when the provider does not return data. Sparkline points are from the most recent available trading session.
+
+The admin instrument search remains available at `GET /api/v1/instruments/admin/search` and requires `X-Admin-Key`.
 
 ## Admin portal endpoints
 
