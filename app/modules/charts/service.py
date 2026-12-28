@@ -12,6 +12,7 @@ from sqlalchemy.orm import selectinload
 from app.core.config import settings
 from app.modules.algo.models import Algo, AlgoRun
 from app.modules.ra.engine.angel_client import AngelOneError
+from app.modules.ra.engine.config import IST
 from app.modules.ra.engine.service import get_engine
 from app.modules.ra.instruments.call_models import Call, CallLeg
 from app.modules.ra.instruments.models import Instrument
@@ -113,6 +114,30 @@ def calculate_indicators(candles, selected: set[str]) -> dict[str, Any]:
     if "VOLUME" in selected:
         result["volume"] = [float(row.volume) for row in candles]
     return result
+
+
+def aggregate_weekly_candles(candles):
+    """Combine daily candles into Monday-start trading weeks."""
+    weekly = []
+    current_key = None
+    for candle in candles:
+        local_date = candle.ts.astimezone(IST).date()
+        iso = local_date.isocalendar()
+        key = (iso.year, iso.week)
+        if key != current_key:
+            weekly.append(candle)
+            current_key = key
+            continue
+        first = weekly[-1]
+        weekly[-1] = type(first)(
+            ts=first.ts,
+            open=first.open,
+            high=max(first.high, candle.high),
+            low=min(first.low, candle.low),
+            close=candle.close,
+            volume=first.volume + candle.volume,
+        )
+    return weekly
 
 
 async def chart_markers(db: AsyncSession, instrument: Instrument, start: datetime, end: datetime, owner_id: UUID) -> list[dict[str, Any]]:

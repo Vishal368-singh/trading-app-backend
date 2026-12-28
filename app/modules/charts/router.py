@@ -11,7 +11,7 @@ from app.db.session import get_db
 from app.modules.charts.models import ChartLayout
 from app.modules.charts.schemas import ChartLayoutCreate, ChartLayoutResponse, ChartLayoutUpdate
 from app.modules.charts.service import (
-    INDICATOR_NAMES, INTERVALS, calculate_indicators, chart_markers,
+    INDICATOR_NAMES, INTERVALS, aggregate_weekly_candles, calculate_indicators, chart_markers,
     load_chart_instrument,
 )
 from app.modules.ra.engine.angel_client import AngelOneError
@@ -20,7 +20,7 @@ from app.modules.ra.engine.service import get_engine
 from app.modules.users.models import User
 
 router = APIRouter(prefix="/charts", tags=["Charts"])
-ChartInterval = Literal["1m", "3m", "5m", "10m", "15m", "30m", "1h", "1d"]
+ChartInterval = Literal["1m", "3m", "5m", "10m", "15m", "30m", "1h", "1d", "1w"]
 ChartView = Literal["candlestick", "line", "ohlc"]
 
 
@@ -37,14 +37,14 @@ async def get_chart_candles(
 ):
     instrument = await load_chart_instrument(db, user, instrument_id)
     end = end or datetime.now(timezone.utc)
-    start = start or end - timedelta(days=5 if interval != "1d" else 365)
+    start = start or end - timedelta(days=365 if interval in {"1d", "1w"} else 5)
     if start.tzinfo is None:
         start = start.replace(tzinfo=timezone.utc)
     if end.tzinfo is None:
         end = end.replace(tzinfo=timezone.utc)
     if start >= end:
         raise HTTPException(422, "start must be earlier than end")
-    if interval != "1d" and end - start > timedelta(days=30):
+    if interval not in {"1d", "1w"} and end - start > timedelta(days=30):
         raise HTTPException(422, "Intraday chart requests are limited to 30 days")
     selected = {value.strip().upper() for value in indicators.split(",") if value.strip()}
     unknown = selected - INDICATOR_NAMES
@@ -55,12 +55,15 @@ async def get_chart_candles(
         raise HTTPException(503, "Live chart data is unavailable: Angel One credentials are not configured")
     await db.commit()
     try:
+        provider_interval = "1d" if interval == "1w" else interval
         candles = await engine.client.candles(
-            instrument.exchange, str(instrument.provider_token), INTERVALS[interval],
+            instrument.exchange, str(instrument.provider_token), INTERVALS[provider_interval],
             start.astimezone(IST), end.astimezone(IST),
         )
     except AngelOneError as exc:
         raise HTTPException(502, "Chart data provider request failed") from exc
+    if interval == "1w":
+        candles = aggregate_weekly_candles(candles)
     items = [{
         "timestamp": candle.ts.isoformat(), "open": candle.open, "high": candle.high,
         "low": candle.low, "close": candle.close, "volume": candle.volume,
