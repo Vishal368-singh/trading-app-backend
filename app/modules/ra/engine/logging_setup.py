@@ -46,6 +46,20 @@ def setup_ra_logging() -> None:
     if not _has(main, "main"):
         main.addHandler(_handler(os.path.join(cfg.log_dir, "ra_engine.log"), level, "main"))
 
+    chart_cache = logging.getLogger("app.modules.charts.cache")
+    chart_cache.setLevel(level)
+    chart_cache.propagate = False
+    if not _has(chart_cache, "chart-cache-file"):
+        chart_cache.addHandler(
+            _handler(os.path.join(cfg.log_dir, "ra_engine.log"), level, "chart-cache-file")
+        )
+    if not _has(chart_cache, "chart-cache-console"):
+        console = logging.StreamHandler()
+        console.setLevel(level)
+        console.setFormatter(_ISTFormatter(_FORMAT))
+        console._ra_tag = "chart-cache-console"
+        chart_cache.addHandler(console)
+
     api = logging.getLogger("app.api")
     api.setLevel(level)
     if not _has(api, "api"):
