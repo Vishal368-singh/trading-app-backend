@@ -9,12 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.dependencies import get_current_user
 from app.db.session import get_db
 from app.modules.charts.models import ChartLayout
+from app.modules.charts.cache import get_or_fetch_candles
 from app.modules.charts.schemas import ChartLayoutCreate, ChartLayoutResponse, ChartLayoutUpdate
 from app.modules.charts.service import (
     INDICATOR_NAMES, INTERVALS, aggregate_weekly_candles, calculate_indicators, chart_markers,
     load_chart_instrument,
 )
-from app.modules.ra.engine.angel_client import AngelOneError
+from app.modules.ra.engine.angel_client import AngelOneError, Candle
 from app.modules.ra.engine.config import IST
 from app.modules.ra.engine.service import get_engine
 from app.modules.users.models import User
@@ -54,20 +55,30 @@ async def get_chart_candles(
     if not engine.client.settings.configured:
         raise HTTPException(503, "Live chart data is unavailable: Angel One credentials are not configured")
     await db.commit()
-    try:
+    async def fetch_chart_rows():
         provider_interval = "1d" if interval == "1w" else interval
-        candles = await engine.client.candles(
-            instrument.exchange, str(instrument.provider_token), INTERVALS[provider_interval],
-            start.astimezone(IST), end.astimezone(IST),
-        )
-    except AngelOneError as exc:
-        raise HTTPException(502, "Chart data provider request failed") from exc
-    if interval == "1w":
-        candles = aggregate_weekly_candles(candles)
-    items = [{
-        "timestamp": candle.ts.isoformat(), "open": candle.open, "high": candle.high,
-        "low": candle.low, "close": candle.close, "volume": candle.volume,
-    } for candle in candles]
+        try:
+            candles = await engine.client.candles(
+                instrument.exchange, str(instrument.provider_token), INTERVALS[provider_interval],
+                start.astimezone(IST), end.astimezone(IST),
+            )
+        except AngelOneError as exc:
+            raise HTTPException(502, "Chart data provider request failed") from exc
+        if interval == "1w":
+            candles = aggregate_weekly_candles(candles)
+        return [{
+            "timestamp": candle.ts.isoformat(), "open": candle.open, "high": candle.high,
+            "low": candle.low, "close": candle.close, "volume": candle.volume,
+        } for candle in candles]
+
+    items, cache_hit = await get_or_fetch_candles(
+        str(instrument.id), interval, start, end, fetch_chart_rows,
+    )
+    candles = [Candle(
+        ts=datetime.fromisoformat(item["timestamp"]), open=float(item["open"]),
+        high=float(item["high"]), low=float(item["low"]), close=float(item["close"]),
+        volume=float(item["volume"]),
+    ) for item in items]
     return {
         "instrument_id": str(instrument.id), "symbol": instrument.trading_symbol,
         "exchange": instrument.exchange, "segment": instrument.segment,
@@ -81,6 +92,7 @@ async def get_chart_candles(
         "data_freshness": {
             "provider": "angel_one", "requested_at": datetime.now(timezone.utc).isoformat(),
             "last_candle_at": candles[-1].ts.isoformat() if candles else None,
+            "cache_hit": cache_hit,
         },
     }
 

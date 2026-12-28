@@ -20,15 +20,18 @@ from app.modules.ra.engine.logging_setup import setup_ra_logging
 from app.db.session import engine as db_engine
 from app.modules.users.models import User
 from app.modules.ra.instruments.logos import bind_request_origin, reset_request_origin
+from app.modules.charts.cache import close_chart_cache, initialize_chart_cache
 from app.core.security import decode_token
 from uuid import UUID
 
 @asynccontextmanager
 async def lifespan(app):
     setup_ra_logging()
+    await initialize_chart_cache()
     try:
         yield
     finally:
+        await close_chart_cache()
         await db_engine.dispose()
 
 
