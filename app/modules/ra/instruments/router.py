@@ -109,8 +109,8 @@ async def get_commodity_calls(
     return await _list_calls("COMMODITY", filters, db, include_live)
 
 
-@router.get("/search", response_model=InstrumentListResponse)
-async def search_instruments(
+@router.get("/admin/search", response_model=InstrumentListResponse)
+async def admin_search_instruments(
     segment: Literal["EQUITY", "FO", "COMMODITY"],
     search: str | None = Query(None, min_length=1, max_length=100),
     page: int = Query(1, ge=1),
@@ -136,6 +136,36 @@ async def search_instruments(
         option_type=option_type,
     )
     return {"success": True, **result}
+
+
+@router.get("/search")
+async def search_instruments_for_users(
+    q: str = Query(..., min_length=1, max_length=100),
+    segment: Literal["EQUITY", "FO", "COMMODITY"] = "EQUITY",
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    """Search the active instrument catalog using the signed-in user's token."""
+    result = await InstrumentMasterService(db).get_instruments(
+        segment=segment, page=page, page_size=page_size, search=q,
+        instrument_type="EQ" if segment == "EQUITY" else None,
+    )
+    return {
+        "success": True,
+        "total": result["total"],
+        "page": result["page"],
+        "page_size": result["page_size"],
+        "data": [
+            {
+                "instrument_id": str(instrument.id),
+                "symbol": instrument.symbol,
+                "name": instrument.name or instrument.trading_symbol,
+            }
+            for instrument in result["data"]
+        ],
+    }
 
 
 @router.get("/catalog/search", response_model=InstrumentListResponse)

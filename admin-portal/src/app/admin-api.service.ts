@@ -99,7 +99,7 @@ export class AdminApi {
   }
   searchInstruments(segment: Segment, search: string): Promise<{ data: Instrument[] }> {
     const params = new HttpParams().set('segment', segment).set('search', search).set('page_size', 20);
-    return firstValueFrom(this.http.get<{ data: Instrument[] }>(this.url('/instruments/search'), { headers: this.headers(), params }));
+    return firstValueFrom(this.http.get<{ data: Instrument[] }>(this.url('/instruments/admin/search'), { headers: this.headers(), params }));
   }
   watchlists(search = '', page = 1): Promise<{ total: number; page: number; page_size: number; data: Watchlist[] }> {
     let params = new HttpParams().set('page_size', 100).set('page', page);

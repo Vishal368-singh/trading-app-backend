@@ -149,6 +149,19 @@ def test_scanner_manual_run_route_and_field_status(monkeypatch):
     assert calls == [(scanner_id, 75)]
 
 
+def test_scanner_meta_only_advertises_supported_operators():
+    import app.modules.scanner.router as scanner_router
+    from app.modules.scanner.service import SUPPORTED_OPERATORS
+
+    async def check():
+        response = await scanner_router.scanner_meta(SimpleNamespace(id=uuid4()))
+        expected = list(SUPPORTED_OPERATORS)
+        assert response["indicators"]
+        assert all(item["operators"] == expected for item in response["indicators"])
+
+    asyncio.run(check())
+
+
 def test_scanner_refresh_saves_partial_quote_results(monkeypatch):
     import app.modules.ra.engine.service as engine_service_module
 

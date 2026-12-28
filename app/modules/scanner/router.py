@@ -11,7 +11,7 @@ from app.modules.scanner.schemas import (
     ScannerDefinition, ScannerListResponse, ScannerResponse, ScannerRunResponse,
     ScannerUpdate,
 )
-from app.modules.scanner.service import FIELD_CATALOG, ScannerService
+from app.modules.scanner.service import FIELD_CATALOG, SUPPORTED_OPERATORS, ScannerService
 
 router = APIRouter(prefix="/scanners", tags=["Scanner"])
 
@@ -29,7 +29,7 @@ async def scanner_meta(user: User = Depends(get_current_user)):
         "timeframes": ["5m", "15m", "1h", "1d"],
         "indicators": [
             {"code": key.upper(), "label": key.upper(), "status": value["status"], "source": value["source"],
-             "operators": ["GT", "GTE", "LT", "LTE", "EQ", "BETWEEN", "CROSSES_ABOVE", "CROSSES_BELOW"]}
+             "operators": list(SUPPORTED_OPERATORS)}
             for key, value in FIELD_CATALOG.items()
         ],
     }

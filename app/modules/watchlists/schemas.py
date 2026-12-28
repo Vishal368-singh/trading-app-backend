@@ -37,6 +37,10 @@ class WatchlistItemResponse(BaseModel):
     expiry_date: date | None = None
     strike_price: Decimal | None = None
     option_type: str | None = None
+    ltp: float | None = None
+    change: float | None = None
+    change_pct: float | None = None
+    sparkline: list[float] = Field(default_factory=list)
     added_at: datetime
 
 
