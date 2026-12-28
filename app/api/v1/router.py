@@ -12,6 +12,7 @@ from app.modules.home.router import router as home_router
 from app.modules.watchlists.router import router as watchlists_router
 from app.modules.watchlists.admin_router import router as watchlists_admin_router
 from app.modules.charts.router import router as charts_router
+from app.modules.paper_trading.router import router as paper_trading_router
 
 api_router = APIRouter()
 
@@ -28,3 +29,4 @@ api_router.include_router(home_router)
 api_router.include_router(watchlists_router)
 api_router.include_router(watchlists_admin_router)
 api_router.include_router(charts_router)
+api_router.include_router(paper_trading_router)
