@@ -167,6 +167,15 @@ def _limit_is_marketable(side: str, limit_price: Decimal, ltp: Decimal) -> bool:
     return ltp <= limit_price if side == "BUY" else ltp >= limit_price
 
 
+def _brackets_valid(side: str, reference: Decimal, stop_loss: Decimal | None, target: Decimal | None) -> bool:
+    """Return whether protective prices are on the correct side of an entry price."""
+    if stop_loss is not None and not (stop_loss < reference if side == "BUY" else stop_loss > reference):
+        return False
+    if target is not None and not (target > reference if side == "BUY" else target < reference):
+        return False
+    return True
+
+
 async def _can_apply_fill(
     db: AsyncSession,
     account: PaperAccount,
@@ -273,17 +282,10 @@ async def create_order(db: AsyncSession, user_id: UUID, payload) -> dict[str, An
     ltp = prices.get(instrument.id)
     if ltp is None:
         raise HTTPException(502, "No current market price returned; no paper order was created")
-    reference = payload.limit_price if payload.order_type == "LIMIT" else ltp
-    if payload.stop_loss is not None:
-        valid = payload.stop_loss < reference if payload.side == "BUY" else payload.stop_loss > reference
-        if not valid:
-            raise HTTPException(422, "stop_loss must be below the entry reference for BUY and above it for SELL")
-    if payload.target is not None:
-        valid = payload.target > reference if payload.side == "BUY" else payload.target < reference
-        if not valid:
-            raise HTTPException(422, "target must be above the entry reference for BUY and below it for SELL")
-
     marketable = payload.order_type == "MARKET" or _limit_is_marketable(payload.side, payload.limit_price, ltp)
+    reference = ltp if marketable else payload.limit_price
+    if not _brackets_valid(payload.side, reference, payload.stop_loss, payload.target):
+        raise HTTPException(422, "stop_loss and target must be on the correct side of the expected entry price")
     reserve_price = ltp if marketable else payload.limit_price
     rate = margin_rate(instrument, payload.side)
     reservation = reserve_price * payload.quantity * rate
@@ -431,6 +433,14 @@ async def refresh_market(db: AsyncSession, user_id: UUID) -> dict[str, Any]:
             fill_price = ltp
             if order.order_type == "LIMIT":
                 fill_price = min(ltp, order.limit_price) if order.side == "BUY" else max(ltp, order.limit_price)
+            if not _brackets_valid(order.side, fill_price, order.stop_loss, order.target):
+                order.status = "REJECTED"
+                order.rejection_reason = "Protective prices are invalid at the simulated fill price"
+                order.margin_reserved = Decimal("0")
+                await _write_audit(db, account.id, user_id, "ORDER_REJECTED", {
+                    "order_id": str(order.id), "reason": order.rejection_reason,
+                })
+                continue
             if not await _can_apply_fill(
                 db, account, instrument, order.side, order.quantity, fill_price, order.margin_reserved,
             ):
