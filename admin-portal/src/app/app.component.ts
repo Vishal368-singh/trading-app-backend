@@ -23,6 +23,15 @@ export class AppComponent {
 
   constructor(readonly api: AdminApi) {}
 
+  get activeTitle(): string {
+    switch (this.activeTab()) {
+      case 'subscriptions': return 'Subscriptions';
+      case 'calls': return 'Research calls';
+      case 'watchlists': return 'Watchlists';
+      default: return 'Operations overview';
+    }
+  }
+
   async connect(): Promise<void> {
     this.api.adminKey.set(this.adminKeyInput.trim());
     if (!this.api.adminKey()) return this.showError('Enter the RA admin API key.');
