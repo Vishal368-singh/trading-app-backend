@@ -1,5 +1,7 @@
 # Paper Trading Frontend Integration
 
+For the consolidated APK binding tables for paper trading, portfolio journal, alerts, and notifications, see [Portfolio, Alerts, Notifications, and Paper Trading API](PORTFOLIO_ALERTS_PAPER_TRADING_APK_API.md).
+
 This guide describes the backend paper trading API for the frontend. All routes use the `/api/v1/paper-trading` prefix and require the signed-in user's bearer token. Paper orders and fills are virtual; the backend does not submit orders to a broker. Angel One LTP quotes are used for simulated fills and position marks.
 
 ## Prerequisites

@@ -15,6 +15,8 @@ from app.modules.subscriptions.schemas import (
     SubscriptionPlanResponse, UserSubscriptionResponse,
 )
 from app.modules.users.models import User
+from app.modules.alerts.schemas import AlertEmit
+from app.modules.alerts.service import emit_alert
 
 router = APIRouter(prefix="/subscriptions", tags=["Subscriptions"])
 
@@ -68,6 +70,13 @@ async def checkout(
         .where(UserSubscription.id == subscription.id)
     )
     subscription = result.scalar_one()
+    await emit_alert(db, current_user.id, AlertEmit(
+        kind="subscription",
+        title="Subscription activated" if subscription.status == "active" else "Subscription checkout started",
+        message=f"Your {plan.name} subscription for {plan.segment} is {subscription.status}.",
+        dedupe_key=f"subscription:{subscription.id}:{subscription.status}",
+        payload={"subscription_id": str(subscription.id), "plan_id": str(plan.id), "plan_name": plan.name, "segment": plan.segment, "status": subscription.status, "expires_at": subscription.expires_at.isoformat()},
+    ))
     return SubscriptionCheckoutResponse(
         subscription=subscription,
         payment_mode=mode,

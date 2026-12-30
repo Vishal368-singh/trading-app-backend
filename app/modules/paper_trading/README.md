@@ -1,5 +1,7 @@
 # Paper trading
 
+For Android/API binding tables covering paper trading, S16 portfolio journal, S18 alerts, and the unified notifications feed, see [Portfolio, Alerts, Notifications, and Paper Trading API](../../../docs/PORTFOLIO_ALERTS_PAPER_TRADING_APK_API.md).
+
 This module maintains a separate virtual account, orders, positions, fills, and append-only audit events. It has no broker order interface. Its only provider call is Angel One LTP for simulated fills and mark-to-market refreshes.
 
 ## Simulation assumptions

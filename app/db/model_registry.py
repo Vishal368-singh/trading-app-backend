@@ -12,3 +12,5 @@ from app.modules.algo.models import Algo, AlgoRun
 from app.modules.watchlists.models import Watchlist, WatchlistItem
 from app.modules.charts.models import ChartLayout
 from app.modules.paper_trading.models import PaperAccount, PaperPosition, PaperOrder, PaperFill, PaperAuditEvent
+from app.modules.portfolio_journal.models import JournalNote
+from app.modules.alerts.models import AlertRule, AlertEvent, AlertDelivery, AlertSettings

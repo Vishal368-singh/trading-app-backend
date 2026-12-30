@@ -13,20 +13,34 @@ from app.modules.watchlists.router import router as watchlists_router
 from app.modules.watchlists.admin_router import router as watchlists_admin_router
 from app.modules.charts.router import router as charts_router
 from app.modules.paper_trading.router import router as paper_trading_router
+from app.modules.portfolio_journal.router import router as portfolio_journal_router
+from app.modules.alerts.router import router as alerts_router
+from app.modules.notifications.router import router as notifications_router
 
 api_router = APIRouter()
 
-# Modules will be registered here
+# --- Core & Authentication ---
 api_router.include_router(auth_router)
 api_router.include_router(user_router)
-api_router.include_router(instruments_router)
-api_router.include_router(admin_router)
-api_router.include_router(subscriptions_router)
-api_router.include_router(subscription_admin_router)
-api_router.include_router(scanner_router)
-api_router.include_router(algo_router)
 api_router.include_router(home_router)
-api_router.include_router(watchlists_router)
-api_router.include_router(watchlists_admin_router)
+
+# --- Market Data & Analysis ---
+api_router.include_router(instruments_router)
 api_router.include_router(charts_router)
+api_router.include_router(watchlists_router)
+api_router.include_router(scanner_router)
+
+# --- Trading & Execution ---
+api_router.include_router(algo_router)
 api_router.include_router(paper_trading_router)
+api_router.include_router(portfolio_journal_router)
+
+# --- Engagement & Billing ---
+api_router.include_router(alerts_router)
+api_router.include_router(notifications_router)
+api_router.include_router(subscriptions_router)
+
+# --- Administration ---
+api_router.include_router(admin_router)
+api_router.include_router(subscription_admin_router)
+api_router.include_router(watchlists_admin_router)

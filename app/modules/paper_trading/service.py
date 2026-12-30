@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from sqlalchemy import func, select
@@ -13,6 +13,8 @@ from app.modules.ra.engine.angel_client import AngelOneError
 from app.modules.ra.engine.service import get_engine
 from app.modules.ra.instruments.models import Instrument
 from app.modules.paper_trading.models import PaperAccount, PaperAuditEvent, PaperFill, PaperOrder, PaperPosition
+from app.modules.alerts.models import AlertDelivery, AlertEvent, AlertRule, AlertSettings
+from app.modules.alerts.channels import DELIVERY_PROVIDERS, UnconfiguredProvider, is_quiet
 
 INITIAL_BALANCE = Decimal("1000000.00")
 SUPPORTED_SEGMENTS = {"EQUITY", "FO", "COMMODITY"}
@@ -258,10 +260,34 @@ async def _fill_order(
     order.fill_price = price
     order.margin_reserved = Decimal("0")
     fill = PaperFill(
+        id=uuid4(),
         account_id=account.id, order_id=order.id, instrument_id=instrument.id,
         side=order.side, quantity=order.quantity, price=price, realized_pnl=realized,
     )
     db.add(fill)
+    rule_candidate = await db.scalar(select(AlertRule).where(
+        AlertRule.user_id == user_id, AlertRule.kind == "paper_fill", AlertRule.is_active.is_(True),
+    ).order_by(AlertRule.created_at.desc()))
+    rule = rule_candidate if isinstance(rule_candidate, AlertRule) else None
+    get_settings = getattr(db, "get", None)
+    alert_settings = await get_settings(AlertSettings, user_id) if get_settings else None
+    channels = rule.channels if rule else [name for name, enabled in (alert_settings.channels.items() if alert_settings else {"in_app": True}.items()) if enabled]
+    event = AlertEvent(
+        id=uuid4(),
+        user_id=user_id, rule_id=rule.id if rule else None, kind="paper_fill",
+        title="Paper order filled", message=f"{order.side} {order.quantity} filled at {price}",
+        payload={"order_id": str(order.id), "fill_id": str(fill.id), "instrument_id": str(instrument.id), "realized_pnl": str(realized)},
+        dedupe_key=f"paper-fill:{fill.id}",
+    )
+    db.add(event)
+    for channel in channels:
+        if alert_settings is not None and not alert_settings.channels.get(channel, channel == "in_app"):
+            continue
+        delivery = await DELIVERY_PROVIDERS.get(channel, UnconfiguredProvider(channel)).deliver(event.title, event.message, event.payload)
+        status, detail = delivery.status, delivery.detail
+        if channel != "in_app" and is_quiet(alert_settings):
+            status, detail = "suppressed", "Quiet hours"
+        db.add(AlertDelivery(event_id=event.id, channel=channel, status=status, detail=detail))
     await _write_audit(db, account.id, user_id, "ORDER_FILLED", {
         "order_id": str(order.id), "instrument_id": str(instrument.id),
         "side": order.side, "quantity": order.quantity, "price": str(price),

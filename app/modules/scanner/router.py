@@ -12,6 +12,8 @@ from app.modules.scanner.schemas import (
     ScannerUpdate,
 )
 from app.modules.scanner.service import FIELD_CATALOG, SUPPORTED_OPERATORS, ScannerService
+from app.modules.alerts.schemas import AlertEmit
+from app.modules.alerts.service import emit_alert
 
 router = APIRouter(prefix="/scanners", tags=["Scanner"])
 
@@ -186,4 +188,12 @@ async def run_scanner(
     scanner = await service.get(scanner_id, user.id)
     if not scanner.is_active:
         raise HTTPException(status_code=409, detail="Scanner is inactive")
-    return await service.run(scanner, limit=limit)
+    run = await service.run(scanner, limit=limit)
+    if run.matched_count and (getattr(scanner, "criteria", None) or {}).get("alerts_enabled"):
+        await emit_alert(db, user.id, AlertEmit(
+            kind="scanner", title=f"{scanner.name} matched instruments",
+            message=f"Scanner run found {run.matched_count} matching instruments.",
+            dedupe_key=f"scanner-run:{run.id}",
+            payload={"scanner_id": str(scanner.id), "run_id": str(run.id), "matched_count": run.matched_count},
+        ))
+    return run
